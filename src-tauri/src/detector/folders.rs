@@ -68,7 +68,7 @@ pub fn read_startup_folders() -> Vec<ExpectedApp> {
         for entry in entries.flatten() {
             let p = entry.path();
             if let Some(exe) = resolve_entry(&p) {
-                if !exe.to_lowercase().ends_with(".exe") {
+                if !crate::detector::cmdline::path_is_exe(&exe) {
                     continue;
                 }
                 out.push(ExpectedApp {

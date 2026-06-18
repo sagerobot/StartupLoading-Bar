@@ -37,7 +37,7 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
             // This filters out unquoted paths with spaces where only the
             // first token (e.g. "C:\Program") was captured — those entries
             // are not reliably parseable and would poison the list.
-            if !exe.to_lowercase().ends_with(".exe") {
+            if !crate::detector::cmdline::path_is_exe(&exe) {
                 continue;
             }
             let source = if run_once {

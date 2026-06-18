@@ -20,7 +20,7 @@ pub fn dedup_and_filter(apps: Vec<ExpectedApp>) -> Vec<ExpectedApp> {
 
 /// Phase 1A heuristic: show entries whose target is a `.exe`.
 pub fn is_displayable(app: &ExpectedApp) -> bool {
-    app.exe_path.to_lowercase().trim_end().ends_with(".exe")
+    crate::detector::cmdline::path_is_exe(&app.exe_path)
 }
 
 #[cfg(test)]

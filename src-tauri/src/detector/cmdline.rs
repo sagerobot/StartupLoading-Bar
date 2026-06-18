@@ -1,9 +1,13 @@
 /// Extract the executable path from a registry Run command line.
 ///
-/// Rules (deterministic, documented limitation):
+/// Rules (deterministic, documented limitations):
 /// - If the string starts with a quote, return the contents of the first
 ///   quoted span (this is the exe even when it contains spaces).
-/// - Otherwise return the first whitespace-delimited token.
+/// - Otherwise, if the string contains a `.exe` boundary (case-insensitive,
+///   followed by end-of-string or a non-alphanumeric char), return everything
+///   up to and including that boundary (handles unquoted paths with spaces,
+///   e.g. "Program Files" installs).
+/// - Otherwise, return the first whitespace-delimited token.
 /// - Whitespace-only input returns None.
 pub fn exe_from_command(raw: &str) -> Option<String> {
     let s = raw.trim();
@@ -25,6 +29,12 @@ pub fn exe_from_command(raw: &str) -> Option<String> {
         return Some(s[..end].to_string());
     }
     s.split_whitespace().next().map(|t| t.to_string())
+}
+
+/// Returns true if the path string points to a `.exe`
+/// (case-insensitive, trailing whitespace tolerated).
+pub fn path_is_exe(path: &str) -> bool {
+    path.to_lowercase().trim_end().ends_with(".exe")
 }
 
 /// Byte index just past the first `.exe` token boundary (case-insensitive),
@@ -161,5 +171,13 @@ mod tests {
             exe_from_command(r"C:\weird\thing.exec stuff"),
             Some(r"C:\weird\thing.exec".to_string())
         );
+    }
+
+    #[test]
+    fn path_is_exe_is_case_insensitive_and_trims() {
+        assert!(path_is_exe(r"C:\a\Foo.EXE"));
+        assert!(path_is_exe("c:\\a\\bar.exe   "));
+        assert!(!path_is_exe(r"C:\a\note.txt"));
+        assert!(!path_is_exe(""));
     }
 }
