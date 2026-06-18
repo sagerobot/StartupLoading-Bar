@@ -1,0 +1,15 @@
+# Brainstorming visual-companion scratch files
+.superpowers/
+
+# Rust / Tauri build output (added ahead of Phase 1 implementation)
+/target/
+**/target/
+
+# Node / frontend
+node_modules/
+dist/
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
