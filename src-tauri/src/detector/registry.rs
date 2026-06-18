@@ -26,7 +26,7 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
             Err(_) => continue, // missing key (e.g. no WOW6432Node) is fine
         };
         for value in key.enum_values().flatten() {
-            let (_name, regval) = value;
+            let (value_name, regval) = value;
             let raw = regval.to_string();
             let expanded = expand_env(&raw);
             let exe = match exe_from_command(&expanded) {
@@ -47,7 +47,11 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
             };
             out.push(ExpectedApp {
                 id: stable_id(&exe),
-                name: display_name(&exe),
+                name: if value_name.trim().is_empty() {
+                    display_name(&exe)
+                } else {
+                    value_name.trim().to_string()
+                },
                 exe_path: exe,
                 source,
             });
@@ -68,6 +72,7 @@ mod tests {
         for a in &apps {
             assert!(!a.id.is_empty());
             assert!(a.exe_path.to_lowercase().ends_with(".exe"));
+            assert!(!a.name.trim().is_empty());
         }
     }
 }
