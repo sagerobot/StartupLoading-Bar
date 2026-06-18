@@ -9,6 +9,8 @@ pub enum StartupSource {
     RegistryRunOnce { hive: String, wow64: bool },
     /// Startup folder (common = all-users ProgramData folder)
     StartupFolder { common: bool },
+    /// A Task Scheduler task with a logon trigger.
+    ScheduledTaskLogon,
 }
 
 /// A program we expect to launch at login.

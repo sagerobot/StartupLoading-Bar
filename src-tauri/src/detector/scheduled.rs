@@ -1,0 +1,165 @@
+use windows::core::{Interface, BSTR, VARIANT};
+use windows::Win32::Foundation::VARIANT_TRUE;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+};
+use windows::Win32::System::TaskScheduler::{
+    IActionCollection, IExecAction, IRegisteredTask, ITaskFolder, ITaskService, ITriggerCollection,
+    TaskScheduler, TASK_ACTION_EXEC, TASK_TRIGGER_LOGON,
+};
+
+use crate::detector::cmdline::{exe_from_command, expand_env, path_is_exe};
+use crate::detector::naming::{display_name, stable_id};
+use crate::detector::types::{ExpectedApp, StartupSource};
+
+/// Enumerate enabled tasks that have a logon trigger and an exec action,
+/// returning them as `ExpectedApp` entries. Any COM failure degrades
+/// gracefully: a failure during setup yields an empty list, and a failure
+/// while walking an individual folder/task is skipped so collection
+/// continues. This function never panics.
+pub fn read_logon_scheduled_tasks() -> Vec<ExpectedApp> {
+    let mut out = Vec::new();
+    unsafe {
+        // Initialize COM. If it was already initialized on this thread
+        // (e.g. by Tauri), CoInitializeEx returns S_FALSE / RPC_E_CHANGED_MODE;
+        // either way we proceed — we do not own the apartment lifecycle here.
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+
+        let setup = (|| -> windows::core::Result<ITaskFolder> {
+            let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_ALL)?;
+            // Connect to the local Task Scheduler service as the current user:
+            // empty/default VARIANTs select localhost + current user.
+            service.Connect(
+                &VARIANT::default(),
+                &VARIANT::default(),
+                &VARIANT::default(),
+                &VARIANT::default(),
+            )?;
+            service.GetFolder(&BSTR::from("\\"))
+        })();
+
+        if let Ok(root) = setup {
+            walk_folder(&root, &mut out);
+        }
+    }
+    out
+}
+
+/// Recursively walk a folder, appending logon-exec apps. Errors at any level
+/// are swallowed so a single inaccessible folder/task does not abort the walk.
+unsafe fn walk_folder(folder: &ITaskFolder, out: &mut Vec<ExpectedApp>) {
+    // Tasks in this folder. Pass 0 (no flags) — we only care about enabled,
+    // visible registered tasks. get_Item is 1-based.
+    if let Ok(tasks) = folder.GetTasks(0) {
+        if let Ok(count) = tasks.Count() {
+            for i in 1..=count {
+                if let Ok(task) = tasks.get_Item(&VARIANT::from(i)) {
+                    if let Some(app) = extract_logon_exec(&task) {
+                        out.push(app);
+                    }
+                }
+            }
+        }
+    }
+
+    // Subfolders (recurse). get_Item is 1-based.
+    if let Ok(subfolders) = folder.GetFolders(0) {
+        if let Ok(fcount) = subfolders.Count() {
+            for i in 1..=fcount {
+                if let Ok(sub) = subfolders.get_Item(&VARIANT::from(i)) {
+                    walk_folder(&sub, out);
+                }
+            }
+        }
+    }
+}
+
+/// If the task is enabled, has at least one logon trigger, and has an exec
+/// action whose path resolves to a `.exe`, return the corresponding app.
+/// Returns `None` on any missing field or COM error.
+unsafe fn extract_logon_exec(task: &IRegisteredTask) -> Option<ExpectedApp> {
+    if task.Enabled().ok()? != VARIANT_TRUE {
+        return None;
+    }
+
+    let def = task.Definition().ok()?;
+
+    if !has_logon_trigger(&def.Triggers().ok()?) {
+        return None;
+    }
+
+    first_exec_app(&def.Actions().ok()?)
+}
+
+/// True if any trigger in the collection is a logon trigger.
+unsafe fn has_logon_trigger(triggers: &ITriggerCollection) -> bool {
+    let mut count = 0i32;
+    if triggers.Count(&mut count).is_err() {
+        return false;
+    }
+    for i in 1..=count {
+        let trg = match triggers.get_Item(i) {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        let mut ty = Default::default();
+        if trg.Type(&mut ty).is_ok() && ty == TASK_TRIGGER_LOGON {
+            return true;
+        }
+    }
+    false
+}
+
+/// Find the first EXEC action with a `.exe` path and build an `ExpectedApp`.
+unsafe fn first_exec_app(actions: &IActionCollection) -> Option<ExpectedApp> {
+    let mut count = 0i32;
+    actions.Count(&mut count).ok()?;
+    for i in 1..=count {
+        let act = match actions.get_Item(i) {
+            Ok(a) => a,
+            Err(_) => continue,
+        };
+        let mut ty = Default::default();
+        if act.Type(&mut ty).is_err() || ty != TASK_ACTION_EXEC {
+            continue;
+        }
+        let exec: IExecAction = match act.cast() {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        let mut path = BSTR::default();
+        if exec.Path(&mut path).is_err() {
+            continue;
+        }
+        let expanded = expand_env(&path.to_string());
+        if let Some(exe) = exe_from_command(&expanded) {
+            if path_is_exe(&exe) {
+                return Some(ExpectedApp {
+                    id: stable_id(&exe),
+                    name: display_name(&exe),
+                    exe_path: exe,
+                    source: StartupSource::ScheduledTaskLogon,
+                });
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_logon_scheduled_tasks_does_not_panic_and_returns_wellformed() {
+        // Integration: contents vary per machine, but every returned entry
+        // must have a non-empty id and an .exe path.
+        let apps = read_logon_scheduled_tasks();
+        for a in &apps {
+            assert!(!a.id.is_empty());
+            assert!(a.exe_path.to_lowercase().ends_with(".exe"));
+            assert!(!a.name.trim().is_empty());
+            assert_eq!(a.source, StartupSource::ScheduledTaskLogon);
+        }
+    }
+}
