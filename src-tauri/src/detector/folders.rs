@@ -86,6 +86,8 @@ pub fn read_startup_folders() -> Vec<ExpectedApp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::process::Command;
 
     #[test]
     fn read_startup_folders_returns_wellformed() {
@@ -94,5 +96,77 @@ mod tests {
             assert!(!a.id.is_empty());
             assert!(a.exe_path.to_lowercase().ends_with(".exe"));
         }
+    }
+
+    /// Integration test: create a real .lnk shortcut pointing to notepad.exe via
+    /// PowerShell's WScript.Shell COM object, then assert resolve_entry resolves it.
+    #[test]
+    fn resolve_lnk_real_shortcut_points_to_notepad() {
+        // Build a unique temp directory so parallel runs don't collide.
+        let pid = std::process::id();
+        let tmp_dir = std::env::temp_dir().join(format!("slb_lnk_test_{}", pid));
+        let _ = fs::create_dir_all(&tmp_dir);
+
+        let lnk_path = tmp_dir.join("notepad_test.lnk");
+        let lnk_path_str = lnk_path.to_string_lossy().replace('\'', "''"); // escape for PS
+
+        // Create the .lnk via WScript.Shell COM.
+        let ps_cmd = format!(
+            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); \
+             $s.TargetPath='C:\\Windows\\System32\\notepad.exe'; \
+             $s.Save()",
+            lnk_path_str
+        );
+
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-Command", &ps_cmd])
+            .status();
+
+        // If PowerShell isn't available or failed, skip gracefully.
+        let ok = match status {
+            Ok(s) => s.success(),
+            Err(_) => false,
+        };
+        if !ok || !lnk_path.exists() {
+            // Clean up and skip — don't fail the test on a misconfigured machine.
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return;
+        }
+
+        // Core assertion: resolve_entry must return Some(path ending in notepad.exe).
+        let result = resolve_entry(&lnk_path);
+        assert!(
+            result.is_some(),
+            "resolve_entry returned None for a valid .lnk pointing to notepad.exe"
+        );
+        let resolved = result.unwrap();
+        assert!(
+            resolved.to_lowercase().ends_with("notepad.exe"),
+            "resolved path '{}' does not end with notepad.exe",
+            resolved
+        );
+
+        // Best-effort cleanup.
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    /// Unit test: resolve_entry must return None for non-.lnk/.exe extensions.
+    #[test]
+    fn resolve_entry_ignores_non_exe_non_lnk() {
+        let pid = std::process::id();
+        let tmp_dir = std::env::temp_dir().join(format!("slb_ext_test_{}", pid));
+        let _ = fs::create_dir_all(&tmp_dir);
+
+        let txt_path = tmp_dir.join("foo.txt");
+        let _ = fs::write(&txt_path, b"irrelevant");
+
+        let result = resolve_entry(&txt_path);
+        assert!(
+            result.is_none(),
+            "resolve_entry should return None for a .txt file, got {:?}",
+            result
+        );
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }
