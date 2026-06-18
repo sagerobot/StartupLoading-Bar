@@ -177,3 +177,13 @@ Each phase has its own detailed design doc and gets its own implementation plan.
 - Multi-monitor: Phase 1 targets the primary monitor; revisit later.
 - Which autostart sources to display vs. ignore (e.g., hide background services,
   show user-facing apps). Defined in Phase 1 design.
+
+## 10. Implementation sequencing notes (added during planning)
+
+Phase 1 is being built as four sub-plans (`docs/superpowers/plans/`):
+- **1A — scaffold + Startup Detector** (registry + startup folders).
+- **1B — Readiness Monitor.** Also picks up **scheduled-task logon enumeration**
+  (pulled out of 1A to keep that plan focused; COM-heavy).
+- **1C — overlay + Glass theme.** Also where **icon extraction** lands (icons are
+  consumed by the renderer here, not in the detector).
+- **1D — logon launch + completion flow.**
