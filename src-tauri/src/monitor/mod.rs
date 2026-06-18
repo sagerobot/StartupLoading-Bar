@@ -37,6 +37,10 @@ pub fn run<F: FnMut(MonitorEvent)>(
     let mut launched: HashSet<String> = HashSet::new();
     let mut detector = SettleDetector::new(cfg.settle);
 
+    // `new_all` + an explicit `refresh_all` establishes the first CPU/disk
+    // baseline; the in-loop refresh after the sleep is the second measurement,
+    // which satisfies sysinfo's "call CPU refresh at least twice with a gap"
+    // requirement, so the first in-loop sample is already accurate.
     let mut sys = System::new_all();
     sys.refresh_all();
 
@@ -44,6 +48,9 @@ pub fn run<F: FnMut(MonitorEvent)>(
     detect_launched(&sys, expected, &mut launched, &mut sink);
     sink(MonitorEvent::Progress { done: launched.len(), total });
 
+    // No maximum timeout: the loop runs until the system genuinely settles.
+    // Phase 1C must supply a cancellation mechanism so the host can force the
+    // overlay to dismiss in pathological "never settles" cases.
     loop {
         std::thread::sleep(cfg.interval);
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
@@ -91,7 +98,8 @@ fn total_disk_bps(sys: &System, interval: Duration) -> u64 {
     let mut bytes: u64 = 0;
     for proc in sys.processes().values() {
         let u = proc.disk_usage();
-        bytes += u.read_bytes + u.written_bytes; // deltas since last refresh
+        // deltas since last refresh; saturating to avoid any theoretical overflow
+        bytes = bytes.saturating_add(u.read_bytes.saturating_add(u.written_bytes));
     }
     let secs = interval.as_secs_f64().max(0.001);
     (bytes as f64 / secs) as u64
