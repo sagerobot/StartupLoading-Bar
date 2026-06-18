@@ -18,7 +18,36 @@ pub fn exe_from_command(raw: &str) -> Option<String> {
         }
         return Some(path.to_string());
     }
+    // Unquoted: prefer the path up to the first `.exe` boundary (handles
+    // unquoted paths containing spaces, e.g. Program Files installs);
+    // otherwise fall back to the first whitespace-delimited token.
+    if let Some(end) = exe_boundary_end(s) {
+        return Some(s[..end].to_string());
+    }
     s.split_whitespace().next().map(|t| t.to_string())
+}
+
+/// Byte index just past the first `.exe` token boundary (case-insensitive),
+/// where the char after `.exe` is end-of-string or non-alphanumeric.
+/// Returns None if no such boundary exists.
+fn exe_boundary_end(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i + 4 <= b.len() {
+        if b[i] == b'.'
+            && b[i + 1].eq_ignore_ascii_case(&b'e')
+            && b[i + 2].eq_ignore_ascii_case(&b'x')
+            && b[i + 3].eq_ignore_ascii_case(&b'e')
+        {
+            let end = i + 4;
+            let after_is_boundary = b.get(end).map_or(true, |c| !c.is_ascii_alphanumeric());
+            if after_is_boundary {
+                return Some(end);
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Expand `%VAR%` sequences using the provided lookup. Unknown vars are left
@@ -107,5 +136,30 @@ mod tests {
     fn leaves_unknown_env_var_untouched() {
         let lookup = |_: &str| None;
         assert_eq!(expand_env_with("%NOPE%\\x.exe", lookup), "%NOPE%\\x.exe");
+    }
+
+    #[test]
+    fn recovers_unquoted_path_with_spaces_via_exe_boundary() {
+        assert_eq!(
+            exe_from_command(r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe /launchViaAutoStart"),
+            Some(r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn unquoted_without_exe_falls_back_to_first_token() {
+        assert_eq!(
+            exe_from_command(r"C:\Tools\runner --flag here"),
+            Some(r"C:\Tools\runner".to_string())
+        );
+    }
+
+    #[test]
+    fn does_not_match_exe_inside_a_longer_extension() {
+        // ".exec" must NOT be treated as ".exe" + boundary; fall back to first token.
+        assert_eq!(
+            exe_from_command(r"C:\weird\thing.exec stuff"),
+            Some(r"C:\weird\thing.exec".to_string())
+        );
     }
 }
