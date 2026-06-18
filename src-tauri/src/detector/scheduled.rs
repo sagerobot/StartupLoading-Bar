@@ -23,6 +23,10 @@ pub fn read_logon_scheduled_tasks() -> Vec<ExpectedApp> {
         // Initialize COM. If it was already initialized on this thread
         // (e.g. by Tauri), CoInitializeEx returns S_FALSE / RPC_E_CHANGED_MODE;
         // either way we proceed — we do not own the apartment lifecycle here.
+        // ITaskService is free-threaded, so the apartment model doesn't affect
+        // correctness. NOTE for Phase 1C: call this off the WebView2/main thread
+        // (WRY initializes that thread as STA) — `enumerate_startup_apps` already
+        // runs before/within the monitor's background thread, which is safe.
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
 
         let setup = (|| -> windows::core::Result<ITaskFolder> {
