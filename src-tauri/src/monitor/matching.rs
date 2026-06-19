@@ -9,20 +9,58 @@ fn file_name_lower(path: &str) -> Option<String> {
         .map(|s| s.to_lowercase())
 }
 
-/// Match a running process's exe path against the expected apps.
-/// Returns the matched app's id. Prefers full-path equality (case-insensitive),
-/// falls back to file-name equality.
+fn parent_dir_lower(path: &str) -> Option<String> {
+    Path::new(path.trim())
+        .parent()
+        .and_then(|p| p.to_str())
+        .map(|s| s.to_lowercase())
+}
+
+/// Shared/system directories where many unrelated processes live. The
+/// directory-subtree match (below) is skipped for these to avoid matching an
+/// expected app to any random process that happens to share the folder.
+fn is_shared_or_system_dir(dir: &str) -> bool {
+    let d = dir.trim_end_matches('\\');
+    d.is_empty()
+        || d.contains(r"\windows\system32")
+        || d.contains(r"\windows\syswow64")
+        || d.ends_with(r"\windows")
+}
+
+/// Match a running process's exe path against the expected apps, returning the
+/// matched app's id. Tries, in order:
+///   1. exact full-path equality (case-insensitive),
+///   2. same file name from a different path,
+///   3. directory-subtree: the process runs from inside the expected entry's
+///      folder (handles launcher/updater stubs like Discord's `Update.exe`
+///      whose real process runs from a versioned subfolder of the same dir).
 pub fn match_running(expected: &[ExpectedApp], running_exe: &str) -> Option<String> {
     let running_norm = running_exe.trim().to_lowercase();
-    // Full path first.
+
+    // 1) Exact full-path match.
     if let Some(a) = expected.iter().find(|a| a.id == running_norm) {
         return Some(a.id.clone());
     }
-    // File-name fallback.
-    let running_name = file_name_lower(running_exe)?;
+
+    // 2) File-name match (same exe name, different path).
+    if let Some(running_name) = file_name_lower(running_exe) {
+        if let Some(a) = expected
+            .iter()
+            .find(|a| file_name_lower(&a.exe_path).as_deref() == Some(running_name.as_str()))
+        {
+            return Some(a.id.clone());
+        }
+    }
+
+    // 3) Directory-subtree match (skipped for shared/system dirs).
     expected
         .iter()
-        .find(|a| file_name_lower(&a.exe_path).as_deref() == Some(running_name.as_str()))
+        .find(|a| match parent_dir_lower(&a.exe_path) {
+            Some(dir) if !is_shared_or_system_dir(&dir) => {
+                running_norm.starts_with(&format!("{dir}\\"))
+            }
+            _ => false,
+        })
         .map(|a| a.id.clone())
 }
 
@@ -63,5 +101,36 @@ mod tests {
     fn no_match_returns_none() {
         let apps = vec![app(r"c:\a\foo.exe", r"C:\A\Foo.exe")];
         assert_eq!(match_running(&apps, r"C:\x\bar.exe"), None);
+    }
+
+    #[test]
+    fn matches_stub_when_process_runs_from_same_app_dir() {
+        // Discord-style: autostart entry is Update.exe, real process is a
+        // versioned subfolder exe under the same app directory.
+        let apps = vec![app(
+            r"c:\users\u\appdata\local\discord\update.exe",
+            r"C:\Users\u\AppData\Local\Discord\Update.exe",
+        )];
+        assert_eq!(
+            match_running(&apps, r"C:\Users\u\AppData\Local\Discord\app-1.0.9\Discord.exe"),
+            Some(r"c:\users\u\appdata\local\discord\update.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn subtree_match_skips_system_dirs() {
+        // Two unrelated System32 exes must NOT match via the directory fallback.
+        let apps = vec![app(
+            r"c:\windows\system32\foo.exe",
+            r"C:\Windows\System32\Foo.exe",
+        )];
+        assert_eq!(match_running(&apps, r"C:\Windows\System32\bar.exe"), None);
+    }
+
+    #[test]
+    fn subtree_match_requires_being_inside_the_dir() {
+        let apps = vec![app(r"c:\apps\discord\update.exe", r"C:\Apps\Discord\Update.exe")];
+        // Sibling folder, not inside Discord's directory.
+        assert_eq!(match_running(&apps, r"C:\Apps\Other\thing.exe"), None);
     }
 }
