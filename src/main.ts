@@ -1,22 +1,26 @@
+import "./glass/glass.css";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { GlassRenderer, AppView } from "./glass/render";
 
-let greetInputEl: HTMLInputElement | null;
-let greetMsgEl: HTMLElement | null;
+type MonitorEvent =
+  | { kind: "app-launched"; id: string }
+  | { kind: "progress"; done: number; total: number }
+  | { kind: "settling"; cpu: number; disk_bps: number }
+  | { kind: "ready"; elapsed_secs: number };
 
-async function greet() {
-  if (greetMsgEl && greetInputEl) {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsgEl.textContent = await invoke("greet", {
-      name: greetInputEl.value,
-    });
-  }
+async function main() {
+  const bar = document.getElementById("bar")!;
+  const renderer = new GlassRenderer(bar);
+
+  const apps = await invoke<AppView[]>("get_startup_apps");
+  renderer.setApps(apps);
+
+  await listen<MonitorEvent>("monitor-event", (e) => {
+    const ev = e.payload;
+    if (ev.kind === "app-launched") renderer.markLaunched(ev.id);
+    // progress/settling/ready visuals handled in Phase 1D
+  });
 }
 
-window.addEventListener("DOMContentLoaded", () => {
-  greetInputEl = document.querySelector("#greet-input");
-  greetMsgEl = document.querySelector("#greet-msg");
-  document.querySelector("#greet-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    greet();
-  });
-});
+main();
