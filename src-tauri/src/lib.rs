@@ -16,6 +16,10 @@ pub fn run() {
     use tauri::Emitter;
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {
+            // A second launch (e.g. manual run while the logon instance exists)
+            // is ignored; the first instance keeps running.
+        }))
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![greet, commands::get_startup_apps])
         .setup(|app| {
