@@ -45,12 +45,29 @@ pub fn unregister() -> std::io::Result<bool> {
 }
 
 /// Reconcile the registration state with the desired `run_at_login` flag.
+/// When enabled, also keeps a Run-key registration pointed at the CURRENT exe,
+/// so moving from a debug build to the installed/release exe updates the path
+/// instead of launching a stale one.
 pub fn sync(run_at_login: bool) {
-    let registered = is_registered();
-    if run_at_login && !registered {
+    if !run_at_login {
+        if is_registered() {
+            let _ = unregister();
+        }
+        return;
+    }
+    if !is_registered() {
         let _ = register();
-    } else if !run_at_login && registered {
-        let _ = unregister();
+        return;
+    }
+    // Already registered. If it's the Run key, refresh it to this exe if stale.
+    if is_run_key_registered() {
+        if let Ok(exe) = std::env::current_exe() {
+            let exe_str = exe.to_string_lossy().to_string();
+            let want = format!("\"{exe_str}\"");
+            if run_key_value().as_deref() != Some(want.as_str()) {
+                let _ = register_run_key(&exe_str);
+            }
+        }
     }
 }
 
@@ -103,10 +120,16 @@ fn unregister_scheduled_task() -> std::io::Result<bool> {
 // ---------------------------------------------------------------------------
 
 fn is_run_key_registered() -> bool {
+    run_key_value().is_some()
+}
+
+/// The current HKCU Run-key value for our entry, if present.
+fn run_key_value() -> Option<String> {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(RUN_KEY)
-        .and_then(|k| k.get_value::<String, _>(RUN_VALUE))
-        .is_ok()
+        .ok()?
+        .get_value::<String, _>(RUN_VALUE)
+        .ok()
 }
 
 fn register_run_key(exe_path: &str) -> std::io::Result<bool> {
