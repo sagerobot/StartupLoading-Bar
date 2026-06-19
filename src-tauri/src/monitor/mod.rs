@@ -17,11 +17,19 @@ use crate::monitor::settle::{SettleConfig, SettleDetector};
 pub struct MonitorConfig {
     pub interval: Duration,
     pub settle: SettleConfig,
+    /// Safety cap: emit `Ready` (and stop) after this long even if the system
+    /// never formally settles, so the overlay always eventually dismisses
+    /// (e.g. a perpetually busy machine where CPU never drops below threshold).
+    pub max_wait: Duration,
 }
 
 impl Default for MonitorConfig {
     fn default() -> Self {
-        Self { interval: Duration::from_millis(500), settle: SettleConfig::default() }
+        Self {
+            interval: Duration::from_millis(500),
+            settle: SettleConfig::default(),
+            max_wait: Duration::from_secs(120),
+        }
     }
 }
 
@@ -48,9 +56,8 @@ pub fn run<F: FnMut(MonitorEvent)>(
     detect_launched(&sys, expected, &mut launched, &mut sink);
     sink(MonitorEvent::Progress { done: launched.len(), total });
 
-    // No maximum timeout: the loop runs until the system genuinely settles.
-    // Phase 1C must supply a cancellation mechanism so the host can force the
-    // overlay to dismiss in pathological "never settles" cases.
+    // Runs until the system settles OR `max_wait` elapses (safety cap), so the
+    // overlay always eventually dismisses even if the machine never goes idle.
     loop {
         std::thread::sleep(cfg.interval);
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
@@ -66,7 +73,9 @@ pub fn run<F: FnMut(MonitorEvent)>(
         let disk_bps = total_disk_bps(&sys, cfg.interval);
         sink(MonitorEvent::Settling { cpu, disk_bps });
 
-        if detector.observe(cpu, disk_bps) {
+        let settled = detector.observe(cpu, disk_bps);
+        let timed_out = start.elapsed() >= cfg.max_wait;
+        if settled || timed_out {
             sink(MonitorEvent::Ready { elapsed_secs: start.elapsed().as_secs() });
             break;
         }
