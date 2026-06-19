@@ -4,14 +4,14 @@ import { computeLayout } from "./layout";
 describe("computeLayout", () => {
   it("grows with app count below the cap", () => {
     const r = computeLayout({ appCount: 3, monitorWidth: 1920 });
-    expect(r.barWidth).toBe(3 * 130); // 390, under 640 cap
+    expect(r.barWidth).toBe(3 * 130); // 390, under the 1280 cap
     expect(r.segmentWidth).toBe(130);
   });
 
-  it("caps bar width at one third of the monitor", () => {
+  it("caps bar width at two thirds of the monitor", () => {
     const r = computeLayout({ appCount: 20, monitorWidth: 1920 });
-    expect(r.barWidth).toBe(640); // 1920/3
-    expect(r.segmentWidth).toBe(640 / 20); // compressed
+    expect(r.barWidth).toBe(1280); // floor(1920 * 2/3)
+    expect(r.segmentWidth).toBe(1280 / 20); // compressed
   });
 
   it("never shrinks below the minimum bar width", () => {
@@ -22,7 +22,7 @@ describe("computeLayout", () => {
 
   it("compresses segments equally past the cap", () => {
     const r = computeLayout({ appCount: 10, monitorWidth: 900 });
-    expect(r.barWidth).toBe(300); // 900/3
-    expect(r.segmentWidth).toBe(30);
+    expect(r.barWidth).toBe(600); // floor(900 * 2/3)
+    expect(r.segmentWidth).toBe(60);
   });
 });

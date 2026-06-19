@@ -21,13 +21,15 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("overlay") {
                 let _ = win.set_ignore_cursor_events(true); // click-through
                 if let Ok(Some(monitor)) = win.current_monitor() {
+                    // Span the full width of the monitor and pin to its top edge.
+                    // The window is transparent + click-through, so the empty area
+                    // is invisible; the bar centers within it via CSS and is never
+                    // clipped no matter how wide it grows. The bar sits ~50px down
+                    // (see #bar `top` in glass.css).
                     let scr = monitor.size();
-                    let win_size = win
-                        .outer_size()
-                        .unwrap_or(tauri::PhysicalSize { width: 600, height: 120 });
-                    let x = (scr.width.saturating_sub(win_size.width)) / 2;
-                    let y = 50u32;
-                    let _ = win.set_position(tauri::PhysicalPosition { x: x as i32, y: y as i32 });
+                    let pos = monitor.position();
+                    let _ = win.set_size(tauri::PhysicalSize { width: scr.width, height: 200 });
+                    let _ = win.set_position(tauri::PhysicalPosition { x: pos.x, y: pos.y });
                 }
                 let _ = win.show();
             }

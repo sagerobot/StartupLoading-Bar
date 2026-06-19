@@ -11,7 +11,9 @@ export interface LayoutResult {
 export function computeLayout(input: LayoutInput): LayoutResult {
   const ideal = input.idealSegmentWidth ?? 130;
   const minBar = input.minBarWidth ?? 220;
-  const cap = Math.floor(input.monitorWidth / 3);
+  // Cap the bar at two-thirds of the monitor width. Wide/ultrawide displays
+  // look better with a longer bar (was one-third originally).
+  const cap = Math.floor((input.monitorWidth * 2) / 3);
   const n = Math.max(input.appCount, 1);
 
   let barWidth = Math.min(n * ideal, cap);

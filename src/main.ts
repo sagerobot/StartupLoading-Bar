@@ -13,14 +13,40 @@ async function main() {
   const bar = document.getElementById("bar")!;
   const renderer = new GlassRenderer(bar);
 
+  let appsReady = false;
+  const buffered: string[] = [];
+
+  // Register the listener first so app-launched events fired during the (slow)
+  // get_startup_apps call aren't missed. But never let a listen failure block
+  // loading/rendering the apps — wrap it so we always proceed to invoke.
+  try {
+    await listen<MonitorEvent>("monitor-event", (e) => {
+      const ev = e.payload;
+      if (ev.kind !== "app-launched") return; // progress/settling/ready: Phase 1D
+      if (appsReady) renderer.markLaunched(ev.id);
+      else buffered.push(ev.id);
+    });
+  } catch (err) {
+    console.error("[overlay] event listen failed:", err);
+  }
+
   const apps = await invoke<AppView[]>("get_startup_apps");
   renderer.setApps(apps);
-
-  await listen<MonitorEvent>("monitor-event", (e) => {
-    const ev = e.payload;
-    if (ev.kind === "app-launched") renderer.markLaunched(ev.id);
-    // progress/settling/ready visuals handled in Phase 1D
-  });
+  appsReady = true;
+  for (const id of buffered) renderer.markLaunched(id);
+  buffered.length = 0;
 }
 
-main();
+main().catch((err) => {
+  // The overlay has no visible devtools, so surface fatal errors on-screen.
+  const bar = document.getElementById("bar");
+  if (bar) {
+    bar.style.width = "420px";
+    bar.style.color = "#fff";
+    bar.style.alignItems = "center";
+    bar.style.justifyContent = "center";
+    bar.style.fontSize = "13px";
+    bar.textContent = "overlay error: " + (err?.message ?? String(err));
+  }
+  console.error("[overlay] startup failed:", err);
+});

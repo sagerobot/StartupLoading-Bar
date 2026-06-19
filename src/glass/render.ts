@@ -1,7 +1,7 @@
 import { computeLayout } from "./layout";
 
 export interface AppView { id: string; name: string; icon: string | null; }
-type Status = "pending" | "current" | "done";
+type Status = "pending" | "done";
 
 export class GlassRenderer {
   private bar: HTMLElement;
@@ -20,11 +20,15 @@ export class GlassRenderer {
   }
 
   markLaunched(id: string) {
-    if (!this.status.has(id)) return;
+    const s = this.status.get(id);
+    if (s === undefined || s === "done") return; // unknown or already counted
     this.status.set(id, "done");
-    const nextPending = this.order.find(i => this.status.get(i) === "pending");
-    if (nextPending) this.status.set(nextPending, "current");
     this.paint();
+  }
+
+  /** The actively-loading segment = the first app still pending. */
+  private currentId(): string | undefined {
+    return this.order.find(id => this.status.get(id) === "pending");
   }
 
   private relayout() {
@@ -37,16 +41,26 @@ export class GlassRenderer {
   }
 
   private paint() {
+    const current = this.currentId();
     this.bar.innerHTML = "";
     for (const app of this.apps) {
+      const state =
+        this.status.get(app.id) === "done"
+          ? "done"
+          : app.id === current
+            ? "current"
+            : "pending";
       const seg = document.createElement("div");
-      seg.className = `seg ${this.status.get(app.id) ?? "pending"}`;
+      seg.className = `seg ${state}`;
       if (app.icon) {
         const img = document.createElement("img");
-        img.src = app.icon; seg.appendChild(img);
+        img.src = app.icon;
+        img.alt = "";
+        seg.appendChild(img);
       }
       const nm = document.createElement("span");
-      nm.className = "nm"; nm.textContent = app.name;
+      nm.className = "nm";
+      nm.textContent = app.name;
       seg.appendChild(nm);
       this.bar.appendChild(seg);
     }

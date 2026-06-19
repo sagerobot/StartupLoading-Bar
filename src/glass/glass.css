@@ -2,7 +2,7 @@
 html, body { margin: 0; background: transparent; overflow: hidden; }
 
 #bar {
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
   display: flex; height: 54px; border-radius: 27px; overflow: hidden;
   background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);
   backdrop-filter: blur(8px);
@@ -32,7 +32,11 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 }
 @keyframes shimmer { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
 
+/* Compressed: hide non-current names and pack icons so they aren't clipped
+   in the narrow segments (e.g. ~30px wide with 30+ apps). */
 #bar.compressed .seg:not(.current) .nm { display: none; }
+#bar.compressed .seg { padding: 0 5px; gap: 5px; justify-content: center; }
+#bar.compressed .seg img { width: 20px; height: 20px; }
 
 #bar.alldone { animation: donepulse .8s ease; }
 @keyframes donepulse { 50% { box-shadow: 0 0 26px 4px rgba(78,240,176,.7); } }
