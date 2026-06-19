@@ -1,6 +1,16 @@
 import { computeLayout } from "./layout";
 
 export interface AppView { id: string; name: string; icon: string | null; }
+
+/** App config shape shared with the Rust `get_config` command. */
+export interface Config {
+  enabled: boolean;
+  theme: string;
+  confirmation_linger_secs: number;
+  run_at_login: boolean;
+  compression_mode: string;
+}
+
 type Status = "pending" | "done";
 
 export class GlassRenderer {
@@ -40,7 +50,12 @@ export class GlassRenderer {
       const chip = this.ensureChip(elapsedSecs);
       chip.classList.add("show");
 
+      // Guard so click + auto-dismiss timeout can't both fire onDismiss
+      // (which would call window.close() twice).
+      let dismissed = false;
       const dismiss = () => {
+        if (dismissed) return;
+        dismissed = true;
         chip.classList.add("fading");
         window.setTimeout(onDismiss, 500);
       };
@@ -56,7 +71,7 @@ export class GlassRenderer {
       chip.id = "chip";
       document.body.appendChild(chip);
     }
-    chip.textContent = `✓ Ready (took ${elapsedSecs}s)`;
+    chip.textContent = `✓ Ready (took ${Math.round(elapsedSecs)}s)`;
     return chip;
   }
 
