@@ -2,6 +2,7 @@ pub mod cmdline;
 pub mod collate;
 pub mod folders;
 pub mod naming;
+pub mod pe;
 pub mod registry;
 pub mod scheduled;
 pub mod types;
