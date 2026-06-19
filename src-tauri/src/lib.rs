@@ -3,6 +3,7 @@ pub mod commands;
 pub mod config;
 pub mod detector;
 pub mod icons;
+pub mod launch;
 pub mod monitor;
 
 #[tauri::command]
@@ -18,6 +19,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![greet, commands::get_startup_apps])
         .setup(|app| {
+            let cfg = crate::config::Config::load();
+            crate::launch::sync(cfg.run_at_login);
             use tauri::Manager;
             if let Some(win) = app.get_webview_window("overlay") {
                 let _ = win.set_ignore_cursor_events(true); // click-through
