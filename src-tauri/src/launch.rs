@@ -1,17 +1,23 @@
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const TASK_NAME: &str = "StartupLoadingBar";
 const RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "StartupLoadingBar";
+/// Suppress the transient console window when spawning schtasks.exe from the
+/// (windowed) app. https://learn.microsoft.com/windows/win32/procthread/process-creation-flags
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-/// Is a logon-launch entry already registered (task or registry run key)?
+/// Is a logon-launch entry already registered (registry run key or task)?
+/// Checks the cheap registry key first so the common path never spawns
+/// schtasks.exe (which would flash a console on every login).
 pub fn is_registered() -> bool {
-    is_task_registered() || is_run_key_registered()
+    is_run_key_registered() || is_task_registered()
 }
 
 /// Register a logon-triggered launch entry, preferring the Task Scheduler and
@@ -55,6 +61,7 @@ pub fn sync(run_at_login: bool) {
 fn is_task_registered() -> bool {
     Command::new("schtasks")
         .args(["/query", "/tn", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -75,6 +82,7 @@ fn register_scheduled_task(exe_path: &str) -> std::io::Result<bool> {
             "limited",
             "/f",
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .status()?;
     Ok(status.success())
 }
@@ -85,6 +93,7 @@ fn unregister_scheduled_task() -> std::io::Result<bool> {
     }
     let status = Command::new("schtasks")
         .args(["/delete", "/tn", TASK_NAME, "/f"])
+        .creation_flags(CREATE_NO_WINDOW)
         .status()?;
     Ok(status.success())
 }

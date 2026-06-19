@@ -67,11 +67,18 @@ Why it wins for this product:
 "Be the first program to open" has two parts, handled separately:
 
 - **Appear first (visual, best-effort):**
-  - Launch via a **logon scheduled task**, which fires earlier and more reliably
-    than `Run`-key entries (what most apps use).
+  - **Launch mechanism (revised in Phase 1D):** a logon **scheduled task** fires
+    earlier than `Run`-key entries, BUT on locked-down Windows 11 creating one
+    requires **elevation** (confirmed on the dev machine: `schtasks /create` and
+    the COM API both return access-denied non-elevated). Forcing a UAC prompt on
+    a consumer utility is bad UX, so we **default to the HKCU `Run` key** (no
+    elevation — the same mechanism Steam/Discord/OneDrive use), and only use a
+    scheduled task when it can be created without elevation. Net: we usually
+    launch alongside other `Run` entries, not strictly first.
   - Keep our own startup cost minimal; **show the overlay window instantly** and
     do heavier initialization asynchronously behind it.
-  - Result: at or near the front of the launch order in practice.
+  - Result: near the front of the launch order in practice; exact "first" is not
+    guaranteed (and doesn't need to be — see below).
 - **Track correctly (guaranteed, not dependent on being first):**
   - On launch, enumerate the **complete expected autostart set** (so we know
     everything that *should* start regardless of order).
