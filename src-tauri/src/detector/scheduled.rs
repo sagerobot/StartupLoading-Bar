@@ -1,7 +1,7 @@
 use windows::core::{Interface, BSTR, VARIANT};
-use windows::Win32::Foundation::VARIANT_TRUE;
+use windows::Win32::Foundation::{S_OK, VARIANT_TRUE};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::TaskScheduler::{
     IActionCollection, IExecAction, IRegisteredTask, ITaskFolder, ITaskService, ITriggerCollection,
@@ -20,14 +20,14 @@ use crate::detector::types::{ExpectedApp, StartupSource};
 pub fn read_logon_scheduled_tasks() -> Vec<ExpectedApp> {
     let mut out = Vec::new();
     unsafe {
-        // Initialize COM. If it was already initialized on this thread
-        // (e.g. by Tauri), CoInitializeEx returns S_FALSE / RPC_E_CHANGED_MODE;
-        // either way we proceed — we do not own the apartment lifecycle here.
+        // Initialize COM. S_OK means we actually initialized it on this thread
+        // and must pair it with CoUninitialize. S_FALSE / RPC_E_CHANGED_MODE mean
+        // it was already initialized (e.g. by Tauri) and we must NOT uninit it.
         // ITaskService is free-threaded, so the apartment model doesn't affect
         // correctness. NOTE for Phase 1C: call this off the WebView2/main thread
         // (WRY initializes that thread as STA) — `enumerate_startup_apps` already
         // runs before/within the monitor's background thread, which is safe.
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let we_initialized = CoInitializeEx(None, COINIT_MULTITHREADED) == S_OK;
 
         let setup = (|| -> windows::core::Result<ITaskFolder> {
             let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_ALL)?;
@@ -44,6 +44,11 @@ pub fn read_logon_scheduled_tasks() -> Vec<ExpectedApp> {
 
         if let Ok(root) = setup {
             walk_folder(&root, &mut out);
+        }
+
+        // Only release COM if we were the ones who initialized it here.
+        if we_initialized {
+            CoUninitialize();
         }
     }
     out
