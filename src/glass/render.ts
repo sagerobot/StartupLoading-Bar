@@ -26,6 +26,40 @@ export class GlassRenderer {
     this.paint();
   }
 
+  /** Completion sequence: mark all done, pulse, fade the bar, then show the
+   *  "Ready" chip which auto-dismisses after `lingerSecs` (or on click). */
+  showReady(elapsedSecs: number, lingerSecs: number, onDismiss: () => void) {
+    for (const id of this.order) this.status.set(id, "done");
+    this.paint();
+    this.bar.classList.add("alldone");
+
+    window.setTimeout(() => this.bar.classList.add("fading"), 800);
+
+    window.setTimeout(() => {
+      this.bar.style.display = "none";
+      const chip = this.ensureChip(elapsedSecs);
+      chip.classList.add("show");
+
+      const dismiss = () => {
+        chip.classList.add("fading");
+        window.setTimeout(onDismiss, 500);
+      };
+      chip.addEventListener("click", dismiss, { once: true });
+      window.setTimeout(dismiss, Math.max(lingerSecs, 1) * 1000);
+    }, 1400);
+  }
+
+  private ensureChip(elapsedSecs: number): HTMLElement {
+    let chip = document.getElementById("chip");
+    if (!chip) {
+      chip = document.createElement("div");
+      chip.id = "chip";
+      document.body.appendChild(chip);
+    }
+    chip.textContent = `✓ Ready (took ${elapsedSecs}s)`;
+    return chip;
+  }
+
   /** The actively-loading segment = the first app still pending. */
   private currentId(): string | undefined {
     return this.order.find(id => this.status.get(id) === "pending");

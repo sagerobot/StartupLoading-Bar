@@ -5,6 +5,7 @@
   "windows": ["overlay", "main"],
   "permissions": [
     "core:default",
+    "core:window:allow-close",
     "opener:default"
   ]
 }
