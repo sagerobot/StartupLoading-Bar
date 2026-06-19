@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use crate::config::Config;
 use crate::detector::enumerate_startup_apps;
 use crate::icons::icon_data_url;
 
@@ -21,4 +22,10 @@ pub fn get_startup_apps() -> Vec<AppView> {
             name: a.name,
         })
         .collect()
+}
+
+/// Expose the persisted app config to the frontend.
+#[tauri::command]
+pub fn get_config() -> Config {
+    Config::load()
 }

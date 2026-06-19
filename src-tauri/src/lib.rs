@@ -21,7 +21,7 @@ pub fn run() {
             // is ignored; the first instance keeps running.
         }))
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, commands::get_startup_apps])
+        .invoke_handler(tauri::generate_handler![greet, commands::get_startup_apps, commands::get_config])
         .setup(|app| {
             let cfg = crate::config::Config::load();
             crate::launch::sync(cfg.run_at_login);
