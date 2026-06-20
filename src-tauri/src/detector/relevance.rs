@@ -27,6 +27,36 @@ pub fn file_name_of(path: &str) -> String {
         .to_string()
 }
 
+use crate::detector::pe::is_gui_subsystem;
+use crate::detector::types::ExpectedApp;
+
+/// The per-boot candidate set: currently-registered autostart apps that are
+/// user-facing and actually installed. Ghost-free (validates on-disk) and
+/// noise-filtered (drops `%SystemRoot%` + non-GUI-subsystem + denylisted).
+pub fn enumerate_candidates() -> Vec<ExpectedApp> {
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    crate::detector::enumerate_startup_apps()
+        .into_iter()
+        .filter(|a| {
+            // 1. not OS plumbing
+            if is_under_dir(&a.exe_path, &system_root) {
+                return false;
+            }
+            // 2. not an obvious helper by name
+            if is_denylisted_name(&file_name_of(&a.exe_path)) {
+                return false;
+            }
+            // 3. exists on disk (ghost guard)
+            if !std::path::Path::new(&a.exe_path).exists() {
+                return false;
+            }
+            // 4. user-facing (GUI subsystem). Fail-open: if the PE can't be read
+            //    but the file exists, keep it rather than hide a real app.
+            is_gui_subsystem(&a.exe_path) || std::fs::metadata(&a.exe_path).is_err()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,5 +76,17 @@ mod tests {
         assert!(is_denylisted_name("crashhandler64.exe"));
         assert!(!is_denylisted_name("Spotify.exe"));
         assert!(!is_denylisted_name("Discord.exe"));
+    }
+
+    #[test]
+    fn candidates_are_wellformed_filtered_and_on_disk() {
+        let apps = crate::detector::relevance::enumerate_candidates();
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        for a in &apps {
+            assert!(!a.id.is_empty());
+            assert!(a.exe_path.to_lowercase().ends_with(".exe"));
+            assert!(std::path::Path::new(&a.exe_path).exists(), "ghost: {}", a.exe_path);
+            assert!(!is_under_dir(&a.exe_path, &system_root), "system: {}", a.exe_path);
+        }
     }
 }
