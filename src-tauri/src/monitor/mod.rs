@@ -1,3 +1,4 @@
+pub mod completion;
 pub mod events;
 pub mod matching;
 pub mod settle;
