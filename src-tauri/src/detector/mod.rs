@@ -4,6 +4,7 @@ pub mod folders;
 pub mod naming;
 pub mod pe;
 pub mod registry;
+pub mod relevance;
 pub mod scheduled;
 pub mod types;
 
