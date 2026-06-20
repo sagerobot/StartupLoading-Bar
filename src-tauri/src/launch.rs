@@ -151,3 +151,52 @@ fn unregister_run_key() -> std::io::Result<bool> {
         Err(e) => Err(e),
     }
 }
+
+// ---------------------------------------------------------------------------
+// Early-launch (elevated) helpers
+// ---------------------------------------------------------------------------
+
+use windows::core::HSTRING;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_NORMAL;
+
+/// Create the high-priority logon Scheduled Task (REQUIRES elevation) pointing
+/// at the current exe, and remove the HKCU Run fallback so we don't double-launch.
+/// Returns Ok(true) on success.
+pub fn install_early_launch() -> std::io::Result<bool> {
+    let exe = std::env::current_exe()?;
+    let tr = format!("\"{}\"", exe.to_string_lossy());
+    let status = Command::new("schtasks")
+        .args([
+            "/create", "/tn", TASK_NAME, "/tr", &tr,
+            "/sc", "onlogon", "/rl", "highest", "/f",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()?;
+    if status.success() {
+        let _ = unregister_run_key(); // the task supersedes the Run key
+    }
+    Ok(status.success())
+}
+
+/// Remove the logon Scheduled Task (REQUIRES elevation). After this, normal
+/// `sync(run_at_login)` re-establishes the Run-key fallback on next launch.
+pub fn uninstall_early_launch() -> std::io::Result<bool> {
+    unregister_scheduled_task()
+}
+
+/// Re-launch ourselves elevated to execute `flag` (e.g. "--install-early-launch").
+/// Triggers a single UAC prompt. Returns Ok(true) if the elevated process was
+/// started (the user may still cancel UAC, which returns Ok(false)).
+pub fn relaunch_elevated(flag: &str) -> std::io::Result<bool> {
+    let exe = std::env::current_exe()?;
+    let exe_w = HSTRING::from(exe.as_os_str());
+    let verb = HSTRING::from("runas");
+    let params = HSTRING::from(flag);
+    let hinst = unsafe {
+        ShellExecuteW(HWND::default(), &verb, &exe_w, &params, None, SW_NORMAL)
+    };
+    // ShellExecuteW returns an HINSTANCE; a value > 32 indicates success.
+    Ok(hinst.0 as isize > 32)
+}
