@@ -1,30 +1,55 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use serde::Serialize;
 
 use crate::config::Config;
-use crate::detector::enumerate_startup_apps;
-use crate::icons::icon_data_url;
+use crate::detector::relevance::enumerate_candidates;
+use crate::history::BootHistory;
+use crate::icons::icons_for;
 
 #[derive(Serialize)]
 pub struct AppView {
     pub id: String,
     pub name: String,
-    pub icon: Option<String>, // data URL
+    pub provisional: bool,
 }
 
-/// Frontend-facing snapshot of expected apps with icons.
+/// id -> exe_path for the current candidate set, so get_icons can extract by id.
+#[derive(Default)]
+pub struct AppPaths(pub Mutex<HashMap<String, String>>);
+
+/// Candidate apps (no icons — fast first paint), each flagged confirmed/provisional.
 #[tauri::command]
-pub fn get_startup_apps() -> Vec<AppView> {
-    enumerate_startup_apps()
+pub fn get_startup_apps(paths: tauri::State<AppPaths>) -> Vec<AppView> {
+    let candidates = enumerate_candidates();
+    let ids: Vec<String> = candidates.iter().map(|a| a.id.clone()).collect();
+    let confirmation = BootHistory::load().classify(&ids);
+
+    *paths.0.lock().unwrap() = candidates.iter().map(|a| (a.id.clone(), a.exe_path.clone())).collect();
+
+    candidates
         .into_iter()
         .map(|a| AppView {
-            icon: icon_data_url(&a.exe_path, 32),
+            provisional: confirmation.provisional.contains(&a.id),
             id: a.id,
             name: a.name,
         })
         .collect()
 }
 
-/// Expose the persisted app config to the frontend.
+/// Icons for the requested ids (extracted in parallel). id -> PNG data URL.
+#[tauri::command]
+pub fn get_icons(ids: Vec<String>, paths: tauri::State<AppPaths>) -> HashMap<String, String> {
+    let map = paths.0.lock().unwrap();
+    let items: Vec<(String, String)> = ids
+        .into_iter()
+        .filter_map(|id| map.get(&id).map(|p| (id.clone(), p.clone())))
+        .collect();
+    drop(map);
+    icons_for(&items)
+}
+
 #[tauri::command]
 pub fn get_config() -> Config {
     Config::load()

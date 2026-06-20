@@ -3371,6 +3371,7 @@ dependencies = [
  "dirs 5.0.1",
  "goblin",
  "lnk",
+ "rayon",
  "serde",
  "serde_json",
  "sysinfo",

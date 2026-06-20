@@ -1,4 +1,7 @@
+use std::collections::HashMap;
+
 use base64::Engine;
+use rayon::prelude::*;
 
 /// Return a `data:image/png;base64,...` URL for the exe's icon, or None.
 ///
@@ -7,6 +10,15 @@ use base64::Engine;
 /// We therefore pass the FULL absolute exe path — NOT just the extension.
 /// Passing the bare extension would return the generic ".exe" file-type icon,
 /// identical for every app, defeating the per-app icons the overlay needs.
+/// Extract icons for many (id, exe_path) pairs in parallel. Missing icons are
+/// simply omitted from the map.
+pub fn icons_for(items: &[(String, String)]) -> HashMap<String, String> {
+    items
+        .par_iter()
+        .filter_map(|(id, path)| icon_data_url(path, 32).map(|url| (id.clone(), url)))
+        .collect()
+}
+
 pub fn icon_data_url(exe_path: &str, size: i32) -> Option<String> {
     let png = systemicons::get_icon(exe_path, size).ok()?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(&png);

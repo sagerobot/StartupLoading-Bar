@@ -18,8 +18,10 @@ pub fn run() {
             // is ignored; the first instance keeps running.
         }))
         .plugin(tauri_plugin_opener::init())
+        .manage(commands::AppPaths::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_startup_apps,
+            commands::get_icons,
             commands::get_config
         ])
         .setup(|app| {
