@@ -18,6 +18,16 @@ pub fn is_denylisted_name(file_name: &str) -> bool {
     NEEDLES.iter().any(|needle| n.contains(needle))
 }
 
+/// Denylist by the entry's display (registry value) name. Catches background
+/// helpers that share a real app's exe — e.g. `MicrosoftEdgeAutoLaunch_<GUID>`
+/// and `msedge_cleanup_{GUID}` both point at the legitimate `msedge.exe`, so
+/// only the value name distinguishes them as noise.
+pub fn is_denylisted_display_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    const NEEDLES: &[&str] = &["autolaunch", "cleanup"];
+    NEEDLES.iter().any(|needle| n.contains(needle))
+}
+
 /// File stem helper used by `enumerate_candidates` (Task 3).
 pub fn file_name_of(path: &str) -> String {
     Path::new(path.trim())
@@ -42,8 +52,10 @@ pub fn enumerate_candidates() -> Vec<ExpectedApp> {
             if is_under_dir(&a.exe_path, &system_root) {
                 return false;
             }
-            // 2. not an obvious helper by name
-            if is_denylisted_name(&file_name_of(&a.exe_path)) {
+            // 2. not an obvious helper by exe name or by registry value name
+            if is_denylisted_name(&file_name_of(&a.exe_path))
+                || is_denylisted_display_name(&a.name)
+            {
                 return false;
             }
             // 3. exists on disk (ghost guard)
@@ -76,6 +88,15 @@ mod tests {
         assert!(is_denylisted_name("crashhandler64.exe"));
         assert!(!is_denylisted_name("Spotify.exe"));
         assert!(!is_denylisted_name("Discord.exe"));
+    }
+
+    #[test]
+    fn denylists_helper_display_names() {
+        // Edge helpers share msedge.exe; only the value name marks them as noise.
+        assert!(is_denylisted_display_name("MicrosoftEdgeAutoLaunch_505A1B2C"));
+        assert!(is_denylisted_display_name("msedge_cleanup_{1234-5678}"));
+        assert!(!is_denylisted_display_name("Spotify"));
+        assert!(!is_denylisted_display_name("Discord"));
     }
 
     #[test]
