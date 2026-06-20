@@ -2,6 +2,7 @@
 pub mod commands;
 pub mod config;
 pub mod detector;
+pub mod history;
 pub mod icons;
 pub mod launch;
 pub mod monitor;
