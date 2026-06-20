@@ -1,7 +1,6 @@
 pub mod completion;
 pub mod events;
 pub mod matching;
-pub mod settle;
 
 pub use events::MonitorEvent;
 
@@ -11,84 +10,79 @@ use std::time::{Duration, Instant};
 use sysinfo::System;
 
 use crate::detector::types::ExpectedApp;
+use crate::monitor::completion::CompletionTracker;
 use crate::monitor::matching::match_running;
-use crate::monitor::settle::{SettleConfig, SettleDetector};
 
-/// Configuration for the sampling loop.
 pub struct MonitorConfig {
     pub interval: Duration,
-    pub settle: SettleConfig,
-    /// Safety cap: emit `Ready` (and stop) after this long even if the system
-    /// never formally settles, so the overlay always eventually dismisses
-    /// (e.g. a perpetually busy machine where CPU never drops below threshold).
-    pub max_wait: Duration,
+    /// Ticks of no new launch before the quiet-period fallback fires.
+    pub quiet_ticks: u32,
+    /// Absolute tick cap (last-resort backstop) so the overlay always dismisses.
+    pub backstop_ticks: u32,
 }
 
 impl Default for MonitorConfig {
     fn default() -> Self {
-        Self {
-            interval: Duration::from_millis(500),
-            settle: SettleConfig::default(),
-            max_wait: Duration::from_secs(120),
-        }
+        // 500ms ticks: quiet ~12s (24), backstop ~60s (120).
+        Self { interval: Duration::from_millis(500), quiet_ticks: 24, backstop_ticks: 120 }
     }
 }
 
-/// Run the monitor loop until the system settles, invoking `sink` for every
-/// emitted event. Blocking; intended to run on a dedicated thread.
+/// What actually launched this run (for boot-history recording).
+pub struct RunOutcome {
+    pub launched: HashSet<String>,
+    pub elapsed_secs: u64,
+}
+
+/// Watch processes until startup is "done" per the completion policy, invoking
+/// `sink` for each event. Blocking; intended for a dedicated thread.
 pub fn run<F: FnMut(MonitorEvent)>(
     expected: &[ExpectedApp],
+    confirmed: HashSet<String>,
     cfg: MonitorConfig,
     mut sink: F,
-) {
+) -> RunOutcome {
     let start = Instant::now();
     let total = expected.len();
     let mut launched: HashSet<String> = HashSet::new();
-    let mut detector = SettleDetector::new(cfg.settle);
+    let mut tracker = CompletionTracker::new(confirmed, cfg.quiet_ticks, cfg.backstop_ticks);
 
-    // `new_all` + an explicit `refresh_all` establishes the first CPU/disk
-    // baseline; the in-loop refresh after the sleep is the second measurement,
-    // which satisfies sysinfo's "call CPU refresh at least twice with a gap"
-    // requirement, so the first in-loop sample is already accurate.
     let mut sys = System::new_all();
     sys.refresh_all();
 
-    // Reconcile: anything already running counts as launched.
-    detect_launched(&sys, expected, &mut launched, &mut sink);
+    // Reconcile already-running processes as the first tick's launches.
+    let mut first = detect_launched(&sys, expected, &mut launched, &mut sink);
     sink(MonitorEvent::Progress { done: launched.len(), total });
 
-    // Runs until the system settles OR `max_wait` elapses (safety cap), so the
-    // overlay always eventually dismisses even if the machine never goes idle.
     loop {
+        if tracker.update(&std::mem::take(&mut first)) {
+            break;
+        }
         std::thread::sleep(cfg.interval);
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        sys.refresh_cpu_usage();
 
-        let before = launched.len();
-        detect_launched(&sys, expected, &mut launched, &mut sink);
-        if launched.len() != before {
+        let newly = detect_launched(&sys, expected, &mut launched, &mut sink);
+        if !newly.is_empty() {
             sink(MonitorEvent::Progress { done: launched.len(), total });
         }
-
-        let cpu = sys.global_cpu_usage();
-        let disk_bps = total_disk_bps(&sys, cfg.interval);
-        sink(MonitorEvent::Settling { cpu, disk_bps });
-
-        let settled = detector.observe(cpu, disk_bps);
-        let timed_out = start.elapsed() >= cfg.max_wait;
-        if settled || timed_out {
-            sink(MonitorEvent::Ready { elapsed_secs: start.elapsed().as_secs() });
+        if tracker.update(&newly) {
             break;
         }
     }
+
+    let elapsed_secs = start.elapsed().as_secs();
+    sink(MonitorEvent::Ready { elapsed_secs });
+    RunOutcome { launched, elapsed_secs }
 }
 
+/// Returns the ids newly observed as launched this scan (and emits AppLaunched).
 fn detect_launched<F: FnMut(MonitorEvent)>(
     sys: &System,
     expected: &[ExpectedApp],
     launched: &mut HashSet<String>,
     sink: &mut F,
-) {
+) -> Vec<String> {
+    let mut newly = Vec::new();
     for proc in sys.processes().values() {
         let exe = match proc.exe() {
             Some(p) => p.to_string_lossy().to_string(),
@@ -96,21 +90,10 @@ fn detect_launched<F: FnMut(MonitorEvent)>(
         };
         if let Some(id) = match_running(expected, &exe) {
             if launched.insert(id.clone()) {
-                sink(MonitorEvent::AppLaunched { id });
+                sink(MonitorEvent::AppLaunched { id: id.clone() });
+                newly.push(id);
             }
         }
     }
-}
-
-/// Sum the per-process disk read+write deltas for this refresh window and
-/// convert to bytes/sec using the sampling interval.
-fn total_disk_bps(sys: &System, interval: Duration) -> u64 {
-    let mut bytes: u64 = 0;
-    for proc in sys.processes().values() {
-        let u = proc.disk_usage();
-        // deltas since last refresh; saturating to avoid any theoretical overflow
-        bytes = bytes.saturating_add(u.read_bytes.saturating_add(u.written_bytes));
-    }
-    let secs = interval.as_secs_f64().max(0.001);
-    (bytes as f64 / secs) as u64
+    newly
 }

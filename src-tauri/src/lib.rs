@@ -52,8 +52,11 @@ pub fn run() {
                 crate::launch::sync(cfg.run_at_login);
 
                 let expected = crate::detector::enumerate_startup_apps();
-                crate::monitor::run(
+                // TODO(task-8): pass real confirmed set from history; for now
+                // supply an empty confirmed set as a temporary bridge.
+                let _ = crate::monitor::run(
                     &expected,
+                    std::collections::HashSet::new(),
                     crate::monitor::MonitorConfig::default(),
                     |ev| {
                         // Forward every monitor event under a single channel name.
