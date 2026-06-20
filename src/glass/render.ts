@@ -1,6 +1,6 @@
 import { computeLayout } from "./layout";
 
-export interface AppView { id: string; name: string; icon: string | null; }
+export interface AppView { id: string; name: string; provisional: boolean; }
 
 /** App config shape shared with the Rust `get_config` command. */
 export interface Config {
@@ -18,6 +18,7 @@ export class GlassRenderer {
   private apps: AppView[] = [];
   private status = new Map<string, Status>();
   private order: string[] = [];
+  private icons = new Map<string, string>();
 
   constructor(bar: HTMLElement) { this.bar = bar; }
 
@@ -33,6 +34,11 @@ export class GlassRenderer {
     const s = this.status.get(id);
     if (s === undefined || s === "done") return; // unknown or already counted
     this.status.set(id, "done");
+    this.paint();
+  }
+
+  applyIcons(icons: Record<string, string>) {
+    for (const [id, url] of Object.entries(icons)) this.icons.set(id, url);
     this.paint();
   }
 
@@ -100,10 +106,11 @@ export class GlassRenderer {
             ? "current"
             : "pending";
       const seg = document.createElement("div");
-      seg.className = `seg ${state}`;
-      if (app.icon) {
+      seg.className = `seg ${state}${app.provisional ? " provisional" : ""}`;
+      const iconUrl = this.icons.get(app.id);
+      if (iconUrl) {
         const img = document.createElement("img");
-        img.src = app.icon;
+        img.src = iconUrl;
         img.alt = "";
         seg.appendChild(img);
       }

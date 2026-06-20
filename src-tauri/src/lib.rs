@@ -53,18 +53,23 @@ pub fn run() {
                 let cfg = crate::config::Config::load();
                 crate::launch::sync(cfg.run_at_login);
 
-                let expected = crate::detector::enumerate_startup_apps();
-                // TODO(task-8): pass real confirmed set from history; for now
-                // supply an empty confirmed set as a temporary bridge.
-                let _ = crate::monitor::run(
-                    &expected,
-                    std::collections::HashSet::new(),
+                let candidates = crate::detector::relevance::enumerate_candidates();
+                let ids: Vec<String> = candidates.iter().map(|a| a.id.clone()).collect();
+
+                let mut history = crate::history::BootHistory::load();
+                let confirmed = history.classify(&ids).confirmed;
+
+                let outcome = crate::monitor::run(
+                    &candidates,
+                    confirmed,
                     crate::monitor::MonitorConfig::default(),
                     |ev| {
-                        // Forward every monitor event under a single channel name.
                         let _ = handle.emit("monitor-event", &ev);
                     },
                 );
+
+                history.record_boot(&ids, &outcome.launched);
+                let _ = history.save();
             });
             Ok(())
         })

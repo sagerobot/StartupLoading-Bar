@@ -7,7 +7,6 @@ import { GlassRenderer, AppView, Config } from "./glass/render";
 type MonitorEvent =
   | { kind: "app-launched"; id: string }
   | { kind: "progress"; done: number; total: number }
-  | { kind: "settling"; cpu: number; disk_bps: number }
   | { kind: "ready"; elapsed_secs: number };
 
 async function main() {
@@ -51,6 +50,11 @@ async function main() {
   appsReady = true;
   for (const id of buffered) renderer.markLaunched(id);
   buffered.length = 0;
+
+  // Icons load after first paint so the bar appears immediately.
+  invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })
+    .then((icons) => renderer.applyIcons(icons))
+    .catch((e) => console.error("[overlay] icon load failed:", e));
 }
 
 main().catch((err) => {

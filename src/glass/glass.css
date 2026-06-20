@@ -54,3 +54,6 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 #chip.show { display: inline-flex; animation: chipin .4s ease; }
 #chip.fading { opacity: 0; transition: opacity .5s ease; }
 @keyframes chipin { from { transform: translate(-50%,-8px); opacity: 0; } to { transform: translate(-50%,0); opacity: 1; } }
+
+/* New/unconfirmed apps: subtle dashed outline until learned. */
+.seg.provisional { outline: 1px dashed rgba(255,255,255,.25); outline-offset: -3px; }
