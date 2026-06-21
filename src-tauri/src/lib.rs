@@ -12,11 +12,11 @@ pub fn run() {
     use tauri::Emitter;
 
     tauri::Builder::default()
-        // Single-instance MUST be the first plugin registered.
-        .plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {
-            // A second launch (e.g. manual run while the logon instance exists)
-            // is ignored; the first instance keeps running.
-        }))
+        // NOTE: tauri-plugin-single-instance removed — on the fast release
+        // startup path it raced and exited the process (code 0) before the
+        // overlay rendered. The overlay is ephemeral, click-through, and (with
+        // early launch) started only by the logon Scheduled Task, so
+        // single-instance protection isn't needed.
         .plugin(tauri_plugin_opener::init())
         .manage(commands::AppPaths::default())
         .invoke_handler(tauri::generate_handler![
