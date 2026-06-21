@@ -153,16 +153,33 @@ fn unregister_run_key() -> std::io::Result<bool> {
 }
 
 // ---------------------------------------------------------------------------
-// Early-launch (elevated) helpers
+// Early-launch helpers
 // ---------------------------------------------------------------------------
 
 use windows::core::HSTRING;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_NORMAL;
 
-/// Create the high-priority logon Scheduled Task (REQUIRES elevation) pointing
-/// at the current exe, and remove the HKCU Run fallback so we don't double-launch.
+/// Drop this process to below-normal CPU priority. Child processes (the
+/// WebView2/Chromium workers) inherit the priority class, so calling this
+/// BEFORE the webview spawns keeps the whole app from starving the shell when
+/// it launches during the logon storm.
+pub fn lower_priority() {
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+    }
+}
+
+/// Create the logon Scheduled Task pointing at the current exe and remove the
+/// HKCU Run fallback so we don't double-launch. Creating the task REQUIRES
+/// elevation (one UAC prompt), but the task itself runs NON-elevated (`/rl
+/// limited`) — it must not run as admin or it would risk disrupting the shell.
+/// It fires around when the shell starts; combined with `lower_priority()` the
+/// overlay appears early without slowing the desktop coming up.
 /// Returns Ok(true) on success.
 pub fn install_early_launch() -> std::io::Result<bool> {
     let exe = std::env::current_exe()?;
@@ -170,7 +187,7 @@ pub fn install_early_launch() -> std::io::Result<bool> {
     let status = Command::new("schtasks")
         .args([
             "/create", "/tn", TASK_NAME, "/tr", &tr,
-            "/sc", "onlogon", "/rl", "highest", "/f",
+            "/sc", "onlogon", "/rl", "limited", "/f",
         ])
         .creation_flags(CREATE_NO_WINDOW)
         .status()?;
