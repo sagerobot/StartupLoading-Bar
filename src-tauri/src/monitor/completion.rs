@@ -99,6 +99,24 @@ mod tests {
     }
 
     #[test]
+    fn cold_start_quiet_window_waits_out_a_gap_before_a_late_app() {
+        // Mirrors a real cold boot (no learned history): an early app launches,
+        // then a long gap, then a late app. A short quiet window would declare
+        // "done" during the gap and drop the late app; a ~20s window (40 ticks)
+        // must wait it out. The late launch resets the quiet counter.
+        let mut t = CompletionTracker::new(set(&[]), 40, 180);
+        t.update(&ids(&["early"])); // first provisional launch
+        for _ in 0..39 {
+            assert!(!t.update(&[]), "must not fire during a sub-quiet gap");
+        }
+        assert!(!t.update(&ids(&["late"])), "late launch resets the counter");
+        for _ in 0..39 {
+            assert!(!t.update(&[]), "must not fire during the second gap");
+        }
+        assert!(t.update(&[]), "fires once the wave is truly quiet");
+    }
+
+    #[test]
     fn backstop_fires_eventually() {
         let mut t = CompletionTracker::new(set(&["a"]), 100, 3);
         assert!(!t.update(&[]));                  // tick 1

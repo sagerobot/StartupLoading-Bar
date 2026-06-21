@@ -23,8 +23,14 @@ pub struct MonitorConfig {
 
 impl Default for MonitorConfig {
     fn default() -> Self {
-        // 500ms ticks: quiet ~12s (24), backstop ~60s (120).
-        Self { interval: Duration::from_millis(500), quiet_ticks: 24, backstop_ticks: 120 }
+        // 500ms ticks. The quiet-period and backstop are FALLBACKS for cold
+        // boots (no learned history yet) and apps that never launch; once boot
+        // history is learned, instant-done fires accurately the moment all
+        // confirmed apps are up. Real boots have multi-second gaps between late
+        // startup apps, so a short quiet window declares "done" prematurely
+        // (observed: a 15s gap before the final app). Quiet ~20s (40),
+        // backstop ~90s (180) to cover heavy machines.
+        Self { interval: Duration::from_millis(500), quiet_ticks: 40, backstop_ticks: 180 }
     }
 }
 
