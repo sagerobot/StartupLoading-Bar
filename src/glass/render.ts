@@ -1,4 +1,5 @@
 import { computeLayout } from "./layout";
+import { renderOrder } from "./order";
 
 export interface AppView { id: string; name: string; provisional: boolean; }
 
@@ -11,41 +12,51 @@ export interface Config {
   compression_mode: string;
 }
 
-type Status = "pending" | "done";
+interface SegNode { el: HTMLElement; img: HTMLImageElement; }
 
 export class GlassRenderer {
   private bar: HTMLElement;
   private apps: AppView[] = [];
-  private status = new Map<string, Status>();
-  private order: string[] = [];
+  private given: string[] = [];
+  private launchedOrder: string[] = [];
+  private launched = new Set<string>();
+  private nodes = new Map<string, SegNode>();
   private icons = new Map<string, string>();
+  private segW = 0;
 
   constructor(bar: HTMLElement) { this.bar = bar; }
 
   setApps(apps: AppView[]) {
     this.apps = apps;
-    this.order = apps.map(a => a.id);
-    this.status = new Map(apps.map(a => [a.id, "pending" as Status]));
+    this.given = apps.map((a) => a.id);
+    this.launchedOrder = [];
+    this.launched = new Set();
     this.relayout();
+    this.buildNodes();
     this.paint();
   }
 
   markLaunched(id: string) {
-    const s = this.status.get(id);
-    if (s === undefined || s === "done") return; // unknown or already counted
-    this.status.set(id, "done");
+    if (!this.nodes.has(id) || this.launched.has(id)) return; // unknown or counted
+    this.launched.add(id);
+    this.launchedOrder.push(id);
     this.paint();
   }
 
   applyIcons(icons: Record<string, string>) {
-    for (const [id, url] of Object.entries(icons)) this.icons.set(id, url);
-    this.paint();
+    for (const [id, url] of Object.entries(icons)) {
+      this.icons.set(id, url);
+      const node = this.nodes.get(id);
+      if (node) { node.img.src = url; node.img.style.display = "block"; }
+    }
   }
 
-  /** Completion sequence: mark all done, pulse, fade the bar, then show the
-   *  "Ready" chip which auto-dismisses after `lingerSecs` (or on click). */
+  /** Completion sequence: sweep remaining apps into the cluster, pulse, fade the
+   *  bar, then show the "Ready" chip which auto-dismisses after `lingerSecs`. */
   showReady(elapsedSecs: number, lingerSecs: number, onDismiss: () => void) {
-    for (const id of this.order) this.status.set(id, "done");
+    for (const id of renderOrder(this.given, this.launchedOrder)) {
+      if (!this.launched.has(id)) { this.launched.add(id); this.launchedOrder.push(id); }
+    }
     this.paint();
     this.bar.classList.add("alldone");
 
@@ -56,8 +67,7 @@ export class GlassRenderer {
       const chip = this.ensureChip(elapsedSecs);
       chip.classList.add("show");
 
-      // Guard so click + auto-dismiss timeout can't both fire onDismiss
-      // (which would call window.close() twice).
+      // Guard so click + auto-dismiss timeout can't both fire onDismiss.
       let dismissed = false;
       const dismiss = () => {
         if (dismissed) return;
@@ -81,44 +91,56 @@ export class GlassRenderer {
     return chip;
   }
 
-  /** The actively-loading segment = the first app still pending. */
-  private currentId(): string | undefined {
-    return this.order.find(id => this.status.get(id) === "pending");
-  }
-
   private relayout() {
     const { barWidth, segmentWidth } = computeLayout({
       appCount: this.apps.length,
       monitorWidth: window.screen.width,
     });
     this.bar.style.width = `${barWidth}px`;
+    this.segW = segmentWidth;
     this.bar.classList.toggle("compressed", segmentWidth < 90);
   }
 
-  private paint() {
-    const current = this.currentId();
+  /** Create one stable node per app (once) so positions can animate. */
+  private buildNodes() {
     this.bar.innerHTML = "";
+    this.nodes.clear();
     for (const app of this.apps) {
-      const state =
-        this.status.get(app.id) === "done"
-          ? "done"
-          : app.id === current
-            ? "current"
-            : "pending";
-      const seg = document.createElement("div");
-      seg.className = `seg ${state}${app.provisional ? " provisional" : ""}`;
-      const iconUrl = this.icons.get(app.id);
-      if (iconUrl) {
-        const img = document.createElement("img");
-        img.src = iconUrl;
-        img.alt = "";
-        seg.appendChild(img);
-      }
+      const el = document.createElement("div");
+      el.className = "seg pending";
+      const img = document.createElement("img");
+      img.alt = "";
+      img.style.display = "none";
+      const existing = this.icons.get(app.id);
+      if (existing) { img.src = existing; img.style.display = "block"; }
+      el.appendChild(img);
       const nm = document.createElement("span");
       nm.className = "nm";
       nm.textContent = app.name;
-      seg.appendChild(nm);
-      this.bar.appendChild(seg);
+      el.appendChild(nm);
+      this.bar.appendChild(el);
+      this.nodes.set(app.id, { el, img });
     }
+  }
+
+  /** Reposition every node to its slot in the current render order and set its
+   *  state class. Completed apps pack left (launch order); the leftmost pending
+   *  is "current". Position is driven by CSS transition on `transform`. */
+  private paint() {
+    const order = renderOrder(this.given, this.launchedOrder);
+    const firstPending = order.find((id) => !this.launched.has(id));
+    order.forEach((id, idx) => {
+      const node = this.nodes.get(id);
+      if (!node) return;
+      const app = this.apps.find((a) => a.id === id);
+      const state = this.launched.has(id)
+        ? "done"
+        : id === firstPending
+          ? "current"
+          : "pending";
+      node.el.className = `seg ${state}${app?.provisional ? " provisional" : ""}`;
+      node.el.style.width = `${this.segW}px`;
+      node.el.style.transform = `translateX(${idx * this.segW}px)`;
+    });
   }
 }
