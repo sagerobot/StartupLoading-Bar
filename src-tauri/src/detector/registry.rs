@@ -1,9 +1,10 @@
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use winreg::enums::*;
 use winreg::RegKey;
 
-use crate::detector::cmdline::{exe_from_command, expand_env};
+use crate::detector::cmdline::{exe_from_command, expand_env, process_start_target};
 use crate::detector::naming::{display_name, stable_id};
 use crate::detector::types::{ExpectedApp, StartupSource};
 
@@ -59,6 +60,13 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
                 Some(p) => p,
                 None => continue,
             };
+            // Squirrel launchers (Discord, Slack, GitHub Desktop) autostart as
+            // `Update.exe --processStart App.exe`. Resolve to the real app exe so
+            // it isn't dropped as an "update" helper and gets the right name/icon.
+            let exe = match process_start_target(&expanded) {
+                Some(target) => resolve_squirrel_exe(&exe, &target).unwrap_or(exe),
+                None => exe,
+            };
             // Skip entries where the extracted path doesn't end in .exe.
             // This filters out unquoted paths with spaces where only the
             // first token (e.g. "C:\Program") was captured — those entries
@@ -90,6 +98,34 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
 /// byte's low bit (even = enabled, odd = disabled). Empty/missing = enabled.
 fn startup_approved_disabled(bytes: &[u8]) -> bool {
     bytes.first().map_or(false, |b| b & 1 == 1)
+}
+
+/// Resolve a Squirrel launcher (`<dir>\Update.exe`) plus a target file name to
+/// the real installed exe: prefer `<dir>\<target>`, else the newest existing
+/// `<dir>\app-*\<target>` (Squirrel installs the app in a versioned subfolder).
+/// Returns None if no such file exists, so the caller falls back to the launcher.
+fn resolve_squirrel_exe(launcher: &str, target: &str) -> Option<String> {
+    let dir = Path::new(launcher).parent()?;
+    let direct = dir.join(target);
+    if direct.is_file() {
+        return Some(direct.to_string_lossy().into_owned());
+    }
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|n| n.to_lowercase().starts_with("app-"))
+                    .unwrap_or(false)
+        })
+        .map(|p| p.join(target))
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    found.pop().map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Lowercased value names disabled under a StartupApproved subkey (empty if the
@@ -132,5 +168,32 @@ mod tests {
         assert!(!startup_approved_disabled(&[0x06, 0, 0, 0])); // enabled (seen value)
         assert!(startup_approved_disabled(&[0x07, 0, 0, 0])); // disabled (seen value)
         assert!(!startup_approved_disabled(&[])); // unknown/empty -> treat as enabled
+    }
+
+    #[test]
+    fn resolve_squirrel_exe_finds_versioned_app_folder() {
+        let base = std::env::temp_dir().join(format!("slb_sq_{}", std::process::id()));
+        let appdir = base.join("Discord").join("app-1.0.9");
+        std::fs::create_dir_all(&appdir).unwrap();
+        let launcher = base.join("Discord").join("Update.exe");
+        std::fs::write(&launcher, b"x").unwrap();
+        let real = appdir.join("Discord.exe");
+        std::fs::write(&real, b"x").unwrap();
+
+        let got = resolve_squirrel_exe(&launcher.to_string_lossy(), "Discord.exe");
+        assert_eq!(got, Some(real.to_string_lossy().into_owned()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resolve_squirrel_exe_none_when_target_missing() {
+        let base = std::env::temp_dir().join(format!("slb_sq2_{}", std::process::id()));
+        let dir = base.join("App");
+        std::fs::create_dir_all(&dir).unwrap();
+        let launcher = dir.join("Update.exe");
+        std::fs::write(&launcher, b"x").unwrap();
+
+        assert_eq!(resolve_squirrel_exe(&launcher.to_string_lossy(), "Nope.exe"), None);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

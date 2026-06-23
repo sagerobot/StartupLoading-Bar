@@ -11,7 +11,7 @@ use sysinfo::System;
 
 use crate::detector::types::ExpectedApp;
 use crate::monitor::completion::CompletionTracker;
-use crate::monitor::matching::match_running;
+use crate::monitor::matching::{match_running, match_running_by_name};
 
 pub struct MonitorConfig {
     pub interval: Duration,
@@ -96,11 +96,15 @@ fn detect_launched<F: FnMut(MonitorEvent)>(
 ) -> Vec<String> {
     let mut newly = Vec::new();
     for proc in sys.processes().values() {
-        let exe = match proc.exe() {
-            Some(p) => p.to_string_lossy().to_string(),
-            None => continue,
+        // Prefer matching on the full exe path. Elevated processes hide their
+        // path from a non-elevated app (exe() is None), so fall back to matching
+        // by process name — otherwise elevated autostarts (e.g. Fan Control,
+        // which runs at RunLevel=Highest) would never register as launched.
+        let id = match proc.exe() {
+            Some(p) => match_running(expected, &p.to_string_lossy()),
+            None => match_running_by_name(expected, &proc.name().to_string_lossy()),
         };
-        if let Some(id) = match_running(expected, &exe) {
+        if let Some(id) = id {
             if launched.insert(id.clone()) {
                 sink(MonitorEvent::AppLaunched { id: id.clone() });
                 newly.push(id.clone());
