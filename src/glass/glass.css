@@ -3,7 +3,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 
 #bar {
   position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
-  display: flex; height: 68px; border-radius: 16px; overflow: hidden;
+  height: 68px; border-radius: 16px; overflow: hidden;
   /* Darker frosted backdrop so names stay readable even before a segment fills
      (light text was previously sitting on the near-transparent glass). */
   background: rgba(17,21,28,.72); border: 1px solid rgba(255,255,255,.16);

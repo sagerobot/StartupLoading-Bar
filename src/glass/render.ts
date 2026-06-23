@@ -31,6 +31,7 @@ export class GlassRenderer {
     this.given = apps.map((a) => a.id);
     this.launchedOrder = [];
     this.launched = new Set();
+    this.icons.clear(); // avoid carrying stale icons across a re-init
     this.relayout();
     this.buildNodes();
     this.paint();
