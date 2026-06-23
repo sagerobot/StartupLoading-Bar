@@ -24,16 +24,26 @@ pub struct AppPaths(pub Mutex<HashMap<String, String>>);
 pub fn get_startup_apps(paths: tauri::State<AppPaths>) -> Vec<AppView> {
     let candidates = enumerate_candidates();
     let ids: Vec<String> = candidates.iter().map(|a| a.id.clone()).collect();
-    let confirmation = BootHistory::load().classify(&ids);
+    let history = BootHistory::load();
+    let confirmation = history.classify(&ids);
+    let predicted = history.predicted_order(&ids);
 
-    *paths.0.lock().unwrap() = candidates.iter().map(|a| (a.id.clone(), a.exe_path.clone())).collect();
+    *paths.0.lock().unwrap() =
+        candidates.iter().map(|a| (a.id.clone(), a.exe_path.clone())).collect();
 
-    candidates
+    // Reorder candidates to the predicted launch order so the bar starts apps
+    // near their eventual positions.
+    let mut by_id: HashMap<String, crate::detector::types::ExpectedApp> =
+        candidates.into_iter().map(|a| (a.id.clone(), a)).collect();
+
+    predicted
         .into_iter()
-        .map(|a| AppView {
-            provisional: confirmation.provisional.contains(&a.id),
-            id: a.id,
-            name: a.name,
+        .filter_map(|id| {
+            by_id.remove(&id).map(|a| AppView {
+                provisional: confirmation.provisional.contains(&a.id),
+                id: a.id,
+                name: a.name,
+            })
         })
         .collect()
 }
