@@ -1,6 +1,7 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 pub mod commands;
 pub mod config;
+pub mod control;
 pub mod detector;
 pub mod history;
 pub mod icons;
@@ -32,6 +33,12 @@ pub fn run() {
         ])
         .setup(|app| {
             use tauri::Manager;
+
+            let control_mode = std::env::args().any(|a| a == "--control");
+            if control_mode {
+                crate::control::setup_control(app)?;
+                return Ok(());
+            }
 
             // Show the overlay window ASAP; all heavier work runs off-thread.
             if let Some(win) = app.get_webview_window("overlay") {

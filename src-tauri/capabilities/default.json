@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the overlay window",
-  "windows": ["overlay", "main"],
+  "windows": ["overlay", "main", "control"],
   "permissions": [
     "core:default",
     "core:window:allow-close",
