@@ -17,6 +17,11 @@ pub fn run() {
     // doesn't slow the desktop coming up.
     crate::launch::lower_priority();
 
+    // Control mode: abort if another Control Center is already running.
+    if std::env::args().any(|a| a == "--control") && !crate::control::acquire_singleton() {
+        return;
+    }
+
     tauri::Builder::default()
         // NOTE: tauri-plugin-single-instance removed — on the fast release
         // startup path it raced and exited the process (code 0) before the
