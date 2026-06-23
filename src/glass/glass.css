@@ -3,7 +3,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 
 #bar {
   position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
-  display: flex; height: 68px; border-radius: 16px; overflow: hidden;
+  height: 68px; border-radius: 16px; overflow: hidden;
   /* Darker frosted backdrop so names stay readable even before a segment fills
      (light text was previously sitting on the near-transparent glass). */
   background: rgba(17,21,28,.72); border: 1px solid rgba(255,255,255,.16);
@@ -12,16 +12,19 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
-/* Each segment stacks the icon over the app name; the name wraps to two lines
-   rather than truncating, so it stays readable. */
+/* Each segment is absolutely positioned and slides via a transform transition,
+   so launched apps animate left into the completed cluster. Width is set per
+   node from the computed segment width; box-sizing keeps it exact. */
 .seg {
-  position: relative; flex: 1 1 0; min-width: 0;
+  position: absolute; top: 0; left: 0; height: 100%; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 4px; padding: 6px 6px; color: #cbd4e0; text-align: center;
   border-right: 1px solid rgba(0,0,0,.22);
-  transition: color .3s ease;
+  transition: transform .25s ease-out, color .3s ease;
 }
-.seg:last-child { border-right: none; }
+@media (prefers-reduced-motion: reduce) {
+  .seg { transition: color .3s ease; }
+}
 .seg img { width: 28px; height: 28px; flex: none; opacity: .5; transition: opacity .3s; }
 .seg .nm {
   font-size: 11px; font-weight: 600; line-height: 1.15; max-width: 100%;

@@ -40,6 +40,7 @@ impl Default for MonitorConfig {
 /// What actually launched this run (for boot-history recording).
 pub struct RunOutcome {
     pub launched: HashSet<String>,
+    pub order: Vec<String>,
     pub elapsed_secs: u64,
 }
 
@@ -54,13 +55,14 @@ pub fn run<F: FnMut(MonitorEvent)>(
     let start = Instant::now();
     let total = expected.len();
     let mut launched: HashSet<String> = HashSet::new();
+    let mut order: Vec<String> = Vec::new();
     let mut tracker = CompletionTracker::new(confirmed, cfg.quiet_ticks, cfg.backstop_ticks);
 
     let mut sys = System::new_all();
     sys.refresh_all();
 
     // Reconcile already-running processes as the first tick's launches.
-    let mut first = detect_launched(&sys, expected, &mut launched, &mut sink);
+    let mut first = detect_launched(&sys, expected, &mut launched, &mut order, &mut sink);
     sink(MonitorEvent::Progress { done: launched.len(), total });
 
     loop {
@@ -70,7 +72,7 @@ pub fn run<F: FnMut(MonitorEvent)>(
         std::thread::sleep(cfg.interval);
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
 
-        let newly = detect_launched(&sys, expected, &mut launched, &mut sink);
+        let newly = detect_launched(&sys, expected, &mut launched, &mut order, &mut sink);
         if !newly.is_empty() {
             sink(MonitorEvent::Progress { done: launched.len(), total });
         }
@@ -81,7 +83,7 @@ pub fn run<F: FnMut(MonitorEvent)>(
 
     let elapsed_secs = start.elapsed().as_secs();
     sink(MonitorEvent::Ready { elapsed_secs });
-    RunOutcome { launched, elapsed_secs }
+    RunOutcome { launched, order, elapsed_secs }
 }
 
 /// Returns the ids newly observed as launched this scan (and emits AppLaunched).
@@ -89,6 +91,7 @@ fn detect_launched<F: FnMut(MonitorEvent)>(
     sys: &System,
     expected: &[ExpectedApp],
     launched: &mut HashSet<String>,
+    order: &mut Vec<String>,
     sink: &mut F,
 ) -> Vec<String> {
     let mut newly = Vec::new();
@@ -100,7 +103,8 @@ fn detect_launched<F: FnMut(MonitorEvent)>(
         if let Some(id) = match_running(expected, &exe) {
             if launched.insert(id.clone()) {
                 sink(MonitorEvent::AppLaunched { id: id.clone() });
-                newly.push(id);
+                newly.push(id.clone());
+                order.push(id);
             }
         }
     }
