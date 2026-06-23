@@ -10,6 +10,11 @@ pub struct EntryHistory {
     /// Rolling window of recent boots (oldest first): did this entry launch?
     pub recent: Vec<bool>,
     pub last_present_boot: u64,
+    /// Rolling window of this entry's launch RANK (0-based position in the
+    /// boot's launch order), for boots in which it launched. Used to predict
+    /// startup order so the bar starts apps near their eventual positions.
+    #[serde(default)]
+    pub launch_ranks: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -81,20 +86,57 @@ impl BootHistory {
 
     /// Record this boot's results for the given candidates, bump the boot
     /// counter, and prune history for anything not in `candidate_ids`.
-    pub fn record_boot(&mut self, candidate_ids: &[String], launched: &HashSet<String>) {
+    /// `order` is the launched ids in first-seen sequence; an app's rank is its
+    /// index in `order`.
+    pub fn record_boot(&mut self, candidate_ids: &[String], order: &[String]) {
         self.boot_counter += 1;
+        let rank_of: HashMap<&String, u32> =
+            order.iter().enumerate().map(|(i, id)| (id, i as u32)).collect();
         let present: HashSet<&String> = candidate_ids.iter().collect();
         for id in candidate_ids {
             let e = self.entries.entry(id.clone()).or_default();
-            e.recent.push(launched.contains(id));
+            e.recent.push(rank_of.contains_key(id));
             if e.recent.len() > WINDOW {
                 let excess = e.recent.len() - WINDOW;
                 e.recent.drain(0..excess);
+            }
+            if let Some(&r) = rank_of.get(id) {
+                e.launch_ranks.push(r);
+                if e.launch_ranks.len() > WINDOW {
+                    let excess = e.launch_ranks.len() - WINDOW;
+                    e.launch_ranks.drain(0..excess);
+                }
             }
             e.last_present_boot = self.boot_counter;
         }
         // Prune entries no longer among the candidates (uninstalled/filtered).
         self.entries.retain(|id, _| present.contains(id));
+    }
+
+    /// Candidate ids sorted by predicted launch order: apps with launch-rank
+    /// history come first (by ascending average rank), then apps with no history
+    /// in their input order. Ties keep input order (stable).
+    pub fn predicted_order(&self, candidate_ids: &[String]) -> Vec<String> {
+        let mut with_history: Vec<(f64, usize, String)> = Vec::new();
+        let mut without: Vec<String> = Vec::new();
+        for (i, id) in candidate_ids.iter().enumerate() {
+            match self.entries.get(id) {
+                Some(e) if !e.launch_ranks.is_empty() => {
+                    let sum: u32 = e.launch_ranks.iter().sum();
+                    let avg = sum as f64 / e.launch_ranks.len() as f64;
+                    with_history.push((avg, i, id.clone()));
+                }
+                _ => without.push(id.clone()),
+            }
+        }
+        with_history.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+        });
+        let mut out: Vec<String> = with_history.into_iter().map(|(_, _, id)| id).collect();
+        out.extend(without);
+        out
     }
 }
 
@@ -117,7 +159,7 @@ mod tests {
     #[test]
     fn launched_last_boot_is_confirmed() {
         let mut h = BootHistory::default();
-        h.record_boot(&ids(&["a", "b"]), &set(&["a"])); // a launched, b didn't
+        h.record_boot(&ids(&["a", "b"]), &ids(&["a"])); // a launched, b didn't
         let c = h.classify(&ids(&["a", "b"]));
         assert!(c.confirmed.contains("a"));
         assert!(c.provisional.contains("b")); // b present but never launched -> not confirmed
@@ -127,10 +169,10 @@ mod tests {
     fn confirmed_if_two_of_last_five() {
         let mut h = BootHistory::default();
         // a launches in boots 1 and 3 only
-        h.record_boot(&ids(&["a"]), &set(&["a"]));
-        h.record_boot(&ids(&["a"]), &set(&[]));
-        h.record_boot(&ids(&["a"]), &set(&["a"]));
-        h.record_boot(&ids(&["a"]), &set(&[]));
+        h.record_boot(&ids(&["a"]), &ids(&["a"]));
+        h.record_boot(&ids(&["a"]), &ids(&[]));
+        h.record_boot(&ids(&["a"]), &ids(&["a"]));
+        h.record_boot(&ids(&["a"]), &ids(&[]));
         let c = h.classify(&ids(&["a"]));
         assert!(c.confirmed.contains("a")); // 2 of last <=5
     }
@@ -138,9 +180,9 @@ mod tests {
     #[test]
     fn record_boot_prunes_absent_entries_and_caps_window() {
         let mut h = BootHistory::default();
-        for _ in 0..7 { h.record_boot(&ids(&["a"]), &set(&["a"])); }
+        for _ in 0..7 { h.record_boot(&ids(&["a"]), &ids(&["a"])); }
         assert!(h.entries["a"].recent.len() <= 5); // window capped
-        h.record_boot(&ids(&["b"]), &set(&["b"])); // "a" no longer a candidate
+        h.record_boot(&ids(&["b"]), &ids(&["b"])); // "a" no longer a candidate
         assert!(!h.entries.contains_key("a"), "a should be pruned");
         assert!(h.entries.contains_key("b"));
     }
@@ -151,12 +193,46 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("history.json");
         let mut h = BootHistory::default();
-        h.record_boot(&ids(&["a"]), &set(&["a"]));
+        h.record_boot(&ids(&["a"]), &ids(&["a"]));
         h.save_to(&path).unwrap();
         let back = BootHistory::load_from(&path);
         assert_eq!(back.boot_counter, h.boot_counter);
         assert!(back.entries.contains_key("a"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn record_boot_stores_launch_rank() {
+        let mut h = BootHistory::default();
+        // order [c, a]: c rank 0, a rank 1, b never launched
+        h.record_boot(&ids(&["a", "b", "c"]), &ids(&["c", "a"]));
+        assert_eq!(h.entries["c"].launch_ranks, vec![0]);
+        assert_eq!(h.entries["a"].launch_ranks, vec![1]);
+        assert!(h.entries["b"].launch_ranks.is_empty());
+    }
+
+    #[test]
+    fn launch_ranks_window_caps_at_five() {
+        let mut h = BootHistory::default();
+        for _ in 0..7 {
+            h.record_boot(&ids(&["a"]), &ids(&["a"]));
+        }
+        assert!(h.entries["a"].launch_ranks.len() <= 5);
+    }
+
+    #[test]
+    fn predicted_order_sorts_by_average_launch_rank() {
+        let mut h = BootHistory::default();
+        h.record_boot(&ids(&["a", "b"]), &ids(&["b", "a"])); // b rank0, a rank1
+        assert_eq!(h.predicted_order(&ids(&["a", "b"])), ids(&["b", "a"]));
+    }
+
+    #[test]
+    fn predicted_order_puts_no_history_apps_last_in_input_order() {
+        let mut h = BootHistory::default();
+        h.record_boot(&ids(&["a", "b"]), &ids(&["a"])); // only a launched
+        // a has history -> first; b has none -> after, keeping input order
+        assert_eq!(h.predicted_order(&ids(&["b", "a"])), ids(&["a", "b"]));
     }
 
     #[test]

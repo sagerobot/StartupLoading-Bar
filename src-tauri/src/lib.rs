@@ -73,7 +73,7 @@ pub fn run() {
                     },
                 );
 
-                history.record_boot(&ids, &outcome.launched);
+                history.record_boot(&ids, &outcome.order);
                 let _ = history.save();
             });
             Ok(())
