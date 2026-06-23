@@ -23,8 +23,10 @@ pub fn acquire_singleton() -> bool {
                     let _ = CloseHandle(handle);
                     false
                 } else {
-                    // Keep the mutex for the process lifetime.
-                    std::mem::forget(handle);
+                    // HANDLE is Copy with no Drop; we deliberately never
+                    // CloseHandle on this path, so the OS keeps the named mutex
+                    // alive for the process lifetime (single-instance lock).
+                    let _ = handle;
                     true
                 }
             }
