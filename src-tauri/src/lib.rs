@@ -11,6 +11,11 @@ pub mod monitor;
 pub fn run() {
     use tauri::Emitter;
 
+    // Yield to the shell: drop to below-normal priority before the WebView2
+    // children spawn (they inherit it), so launching during the logon storm
+    // doesn't slow the desktop coming up.
+    crate::launch::lower_priority();
+
     tauri::Builder::default()
         // NOTE: tauri-plugin-single-instance removed — on the fast release
         // startup path it raced and exited the process (code 0) before the
