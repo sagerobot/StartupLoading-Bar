@@ -140,8 +140,13 @@ unsafe fn first_exec_app(actions: &IActionCollection) -> Option<ExpectedApp> {
         if exec.Path(&mut path).is_err() {
             continue;
         }
+        // A task may register a bare/relative exe and rely on its working
+        // directory for the real location (e.g. Fan Control's `FanControl.exe`).
+        let mut wd = BSTR::default();
+        let _ = exec.WorkingDirectory(&mut wd);
         let expanded = expand_env(&path.to_string());
         if let Some(exe) = exe_from_command(&expanded) {
+            let exe = resolve_task_exe(&exe, &expand_env(&wd.to_string()));
             if path_is_exe(&exe) {
                 return Some(ExpectedApp {
                     id: stable_id(&exe),
@@ -155,9 +160,41 @@ unsafe fn first_exec_app(actions: &IActionCollection) -> Option<ExpectedApp> {
     None
 }
 
+/// Resolve a task action's executable against its working directory. Tasks like
+/// Fan Control register a bare/relative exe (e.g. `FanControl.exe`) and rely on
+/// the action's WorkingDirectory for the real location; without this the path is
+/// relative and fails the on-disk candidate check. Absolute paths and the
+/// no-working-directory case are returned unchanged.
+fn resolve_task_exe(exe: &str, workdir: &str) -> String {
+    let p = exe.trim();
+    let wd = workdir.trim().trim_end_matches(['\\', '/']);
+    if wd.is_empty() || std::path::Path::new(p).is_absolute() {
+        return p.to_string();
+    }
+    format!("{wd}\\{p}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_relative_task_exe_against_workdir() {
+        assert_eq!(
+            resolve_task_exe("FanControl.exe", r"C:\Program Files (x86)\FanControl\"),
+            r"C:\Program Files (x86)\FanControl\FanControl.exe"
+        );
+    }
+
+    #[test]
+    fn keeps_absolute_task_exe_unchanged() {
+        assert_eq!(resolve_task_exe(r"C:\X\app.exe", r"C:\Y"), r"C:\X\app.exe");
+    }
+
+    #[test]
+    fn keeps_relative_exe_when_no_workdir() {
+        assert_eq!(resolve_task_exe("app.exe", ""), "app.exe");
+    }
 
     #[test]
     fn read_logon_scheduled_tasks_does_not_panic_and_returns_wellformed() {

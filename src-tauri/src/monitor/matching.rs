@@ -64,6 +64,26 @@ pub fn match_running(expected: &[ExpectedApp], running_exe: &str) -> Option<Stri
         .map(|a| a.id.clone())
 }
 
+/// Match a running process by its NAME only (no path). Used as a fallback for
+/// elevated processes, whose exe path a non-elevated app cannot read. Compares
+/// the process name to each expected app's exe file name, tolerating a `.exe`
+/// suffix on either side. Looser than `match_running`, so only use when the path
+/// is unavailable.
+pub fn match_running_by_name(expected: &[ExpectedApp], proc_name: &str) -> Option<String> {
+    let target = strip_exe(&proc_name.trim().to_lowercase());
+    if target.is_empty() {
+        return None;
+    }
+    expected
+        .iter()
+        .find(|a| file_name_lower(&a.exe_path).map(|f| strip_exe(&f)) == Some(target.clone()))
+        .map(|a| a.id.clone())
+}
+
+fn strip_exe(name: &str) -> String {
+    name.strip_suffix(".exe").unwrap_or(name).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +152,30 @@ mod tests {
         let apps = vec![app(r"c:\apps\discord\update.exe", r"C:\Apps\Discord\Update.exe")];
         // Sibling folder, not inside Discord's directory.
         assert_eq!(match_running(&apps, r"C:\Apps\Other\thing.exe"), None);
+    }
+
+    #[test]
+    fn name_match_handles_exe_suffix_both_ways() {
+        // Elevated processes expose only a name (exe path unreadable). Match on
+        // the exe file name, tolerating the ".exe" suffix on either side.
+        let apps = vec![app(
+            r"c:\program files (x86)\fancontrol\fancontrol.exe",
+            r"C:\Program Files (x86)\FanControl\FanControl.exe",
+        )];
+        assert_eq!(
+            match_running_by_name(&apps, "FanControl.exe"),
+            Some(r"c:\program files (x86)\fancontrol\fancontrol.exe".to_string())
+        );
+        assert_eq!(
+            match_running_by_name(&apps, "FanControl"),
+            Some(r"c:\program files (x86)\fancontrol\fancontrol.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn name_match_none_for_unrelated_or_empty() {
+        let apps = vec![app(r"c:\a\foo.exe", r"C:\A\Foo.exe")];
+        assert_eq!(match_running_by_name(&apps, "bar.exe"), None);
+        assert_eq!(match_running_by_name(&apps, ""), None);
     }
 }

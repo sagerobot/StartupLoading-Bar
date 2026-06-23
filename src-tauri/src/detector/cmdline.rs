@@ -31,6 +31,39 @@ pub fn exe_from_command(raw: &str) -> Option<String> {
     s.split_whitespace().next().map(|t| t.to_string())
 }
 
+/// Extract the target named by a Squirrel launcher's `--processStart` /
+/// `--processStartAndWait` argument (also accepts `=value` and `/processStart`
+/// forms, case-insensitive). Squirrel apps (Discord, Slack, GitHub Desktop)
+/// autostart as `Update.exe --processStart App.exe`; the argument names the real
+/// app. Returns the bare file name of the target, or None if not a Squirrel
+/// launch command.
+pub fn process_start_target(command: &str) -> Option<String> {
+    let tokens: Vec<&str> = command.split_whitespace().collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        let lower = tok.to_lowercase();
+        let lower = lower.trim_start_matches(['-', '/']);
+        if !lower.starts_with("processstart") {
+            continue;
+        }
+        // value after '=' in the same token, otherwise the next token
+        let raw_value = match tok.split_once('=') {
+            Some((_, v)) => Some(v.to_string()),
+            None => tokens.get(i + 1).map(|s| s.to_string()),
+        };
+        let value = raw_value?;
+        let value = value.trim().trim_matches('"').trim();
+        if value.is_empty() {
+            return None;
+        }
+        let name = std::path::Path::new(value)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(value);
+        return Some(name.to_string());
+    }
+    None
+}
+
 /// Returns true if the path string points to a `.exe`
 /// (case-insensitive, trailing whitespace tolerated).
 pub fn path_is_exe(path: &str) -> bool {
@@ -171,6 +204,39 @@ mod tests {
             exe_from_command(r"C:\weird\thing.exec stuff"),
             Some(r"C:\weird\thing.exec".to_string())
         );
+    }
+
+    #[test]
+    fn process_start_target_extracts_squirrel_target() {
+        assert_eq!(
+            process_start_target(r#""C:\Users\u\AppData\Local\Discord\Update.exe" --processStart Discord.exe"#),
+            Some("Discord.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn process_start_target_handles_equals_and_and_wait_and_case() {
+        assert_eq!(
+            process_start_target(r"Update.exe --ProcessStart=Foo.exe"),
+            Some("Foo.exe".to_string())
+        );
+        assert_eq!(
+            process_start_target(r"Update.exe --processStartAndWait Bar.exe"),
+            Some("Bar.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn process_start_target_strips_any_path_to_file_name() {
+        assert_eq!(
+            process_start_target(r#"Update.exe --processStart "sub\App.exe""#),
+            Some("App.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn process_start_target_none_when_absent() {
+        assert_eq!(process_start_target(r#""C:\App\app.exe" --minimized"#), None);
     }
 
     #[test]
