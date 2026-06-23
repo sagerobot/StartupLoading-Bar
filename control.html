@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Startup Loading Bar — Control Center</title>
+  </head>
+  <body>
+    <main id="app">
+      <h1>Startup Loading Bar</h1>
+      <section class="card">
+        <h2>Startup</h2>
+        <p class="muted">Manage what runs at startup. These open Windows' own settings for now.</p>
+        <div class="actions">
+          <button data-target="startup-apps">Startup Apps</button>
+          <button data-target="startup-folder">Startup Folder</button>
+          <button data-target="power">Power &amp; Sleep</button>
+          <button data-target="power-classic">Classic Power Options</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/control/control.ts"></script>
+  </body>
+</html>
