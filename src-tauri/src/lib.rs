@@ -27,7 +27,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_startup_apps,
             commands::get_icons,
-            commands::get_config
+            commands::get_config,
+            commands::open_system_target
         ])
         .setup(|app| {
             use tauri::Manager;
