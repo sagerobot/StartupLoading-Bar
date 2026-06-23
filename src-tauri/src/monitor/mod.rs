@@ -23,14 +23,17 @@ pub struct MonitorConfig {
 
 impl Default for MonitorConfig {
     fn default() -> Self {
-        // 500ms ticks. The quiet-period and backstop are FALLBACKS for cold
-        // boots (no learned history yet) and apps that never launch; once boot
+        // 500ms ticks. The quiet-period and backstop are FALLBACKS; once boot
         // history is learned, instant-done fires accurately the moment all
-        // confirmed apps are up. Real boots have multi-second gaps between late
-        // startup apps, so a short quiet window declares "done" prematurely
-        // (observed: a 15s gap before the final app). Quiet ~20s (40),
-        // backstop ~90s (180) to cover heavy machines.
-        Self { interval: Duration::from_millis(500), quiet_ticks: 40, backstop_ticks: 180 }
+        // confirmed apps are up. The quiet timer is suppressed while the
+        // confirmed wave is still mostly pending (see CompletionTracker), so it
+        // can't dismiss during the pre-storm gap. Because we now launch FIRST
+        // (at logon, ahead of the desktop), the wave trails much further behind,
+        // so the backstop must be generous — instant-done ends a normal boot far
+        // sooner; the backstop only matters when a confirmed app never launches,
+        // where erring long is better than cutting off a slow-but-legit boot.
+        // Quiet ~20s (40), backstop ~150s (300).
+        Self { interval: Duration::from_millis(500), quiet_ticks: 40, backstop_ticks: 300 }
     }
 }
 

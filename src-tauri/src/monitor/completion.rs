@@ -1,5 +1,11 @@
 use std::collections::HashSet;
 
+/// Share of confirmed apps that must be up before the quiet-period fallback may
+/// fire. Below this we treat the boot as still mid-wave and keep waiting (the
+/// early-launch case: launching FIRST means a long gap before the app storm, and
+/// the quiet timer would otherwise dismiss the overlay with almost nothing up).
+const QUIET_CONFIRMED_FRACTION: f64 = 0.8;
+
 /// Pure, tick-driven "startup done" decision. Call `update` once per monitor
 /// sample with the candidate ids newly observed as launched this tick.
 pub struct CompletionTracker {
@@ -38,14 +44,30 @@ impl CompletionTracker {
         if !self.confirmed.is_empty() && self.confirmed.is_subset(&self.launched) {
             return true;
         }
-        // 2. Quiet-period: launch wave ended (covers first boot / a confirmed
-        //    app that never launched). Require at least one launch observed so we
-        //    don't fire before the wave even starts.
-        if !self.launched.is_empty() && self.ticks_since_new >= self.quiet_ticks {
+        // 2. Quiet-period: launch wave ended. Require at least one launch so we
+        //    don't fire before the wave starts, AND that we're not still clearly
+        //    mid-wave (most confirmed apps still pending) — otherwise launching
+        //    FIRST lets the quiet timer expire during the pre-storm gap and
+        //    dismisses the overlay with almost nothing up.
+        if !self.launched.is_empty()
+            && self.ticks_since_new >= self.quiet_ticks
+            && self.confirmed_wave_satisfied()
+        {
             return true;
         }
         // 3. Backstop: never hang.
         self.total_ticks >= self.backstop_ticks
+    }
+
+    /// True when we're not still waiting on the confirmed launch wave: either
+    /// there is no learned history (confirmed empty) or at least
+    /// `QUIET_CONFIRMED_FRACTION` of the confirmed apps have launched.
+    fn confirmed_wave_satisfied(&self) -> bool {
+        if self.confirmed.is_empty() {
+            return true;
+        }
+        let launched_confirmed = self.confirmed.intersection(&self.launched).count();
+        launched_confirmed as f64 >= self.confirmed.len() as f64 * QUIET_CONFIRMED_FRACTION
     }
 }
 
@@ -71,12 +93,45 @@ mod tests {
     }
 
     #[test]
-    fn quiet_period_fires_when_a_confirmed_app_never_launches() {
-        let mut t = CompletionTracker::new(set(&["a", "b"]), 3, 240);
-        t.update(&ids(&["a"]));                  // a launched; b never will
-        assert!(!t.update(&[]));                 // quiet tick 1
-        assert!(!t.update(&[]));                 // quiet tick 2
-        assert!(t.update(&[]));                  // quiet tick 3 -> done (fallback)
+    fn early_launch_does_not_dismiss_during_pre_storm_gap() {
+        // The early-launch bug: the overlay starts FIRST, sees a couple of fast
+        // early-starters, then the quiet timer expires during the long gap
+        // before the heavy app storm -> it dismissed with almost nothing up.
+        // It must keep waiting while most confirmed apps are still pending.
+        let confirmed = set(&["a", "b", "c", "d", "e"]); // 5 reliable apps
+        let mut t = CompletionTracker::new(confirmed, 40, 1_000);
+        t.update(&ids(&["a"])); // one fast early-starter (20% of confirmed)
+        for _ in 0..200 {
+            assert!(!t.update(&[]), "must not dismiss while confirmed apps pending");
+        }
+        // The rest of the storm finally arrives.
+        t.update(&ids(&["b", "c", "d"]));
+        assert!(t.update(&ids(&["e"])), "all confirmed up -> done");
+    }
+
+    #[test]
+    fn quiet_dismisses_once_most_confirmed_are_up_even_if_one_lags() {
+        // A clear majority (>=80%) of confirmed apps are up and the wave goes
+        // quiet: dismiss rather than hang for a single laggard.
+        let mut t = CompletionTracker::new(set(&["a", "b", "c", "d", "e"]), 3, 1_000);
+        t.update(&ids(&["a", "b", "c", "d"])); // 4/5 = 80%
+        assert!(!t.update(&[])); // quiet 1
+        assert!(!t.update(&[])); // quiet 2
+        assert!(t.update(&[])); // quiet 3 -> done despite "e" missing
+    }
+
+    #[test]
+    fn a_minority_of_confirmed_up_waits_for_the_backstop() {
+        // Only a small share of confirmed launched and the rest never do. We
+        // must NOT dismiss early via the quiet timer (that was the bug); the
+        // backstop is the safety net.
+        let mut t = CompletionTracker::new(set(&["a", "b", "c", "d", "e"]), 3, 6);
+        t.update(&ids(&["a"])); // total=1, 1/5 = 20% (< threshold)
+        assert!(!t.update(&[])); // total=2
+        assert!(!t.update(&[])); // total=3
+        assert!(!t.update(&[])); // total=4: quiet elapsed but suppressed (mid-wave)
+        assert!(!t.update(&[])); // total=5
+        assert!(t.update(&[])); // total=6 -> backstop
     }
 
     #[test]
