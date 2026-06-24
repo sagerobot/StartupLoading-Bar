@@ -39,7 +39,8 @@ pub fn run() {
             commands::get_config,
             commands::open_system_target,
             commands::finish_overlay,
-            commands::complete_onboarding
+            commands::complete_onboarding,
+            commands::preview_overlay
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -50,21 +51,10 @@ pub fn run() {
                 return Ok(());
             }
 
-            // Show the overlay window ASAP; all heavier work runs off-thread.
+            // Show the overlay window ASAP; positioning is shared with the
+            // preview command (commands::position_and_show_overlay).
             if let Some(win) = app.get_webview_window("overlay") {
-                let _ = win.set_ignore_cursor_events(true); // click-through
-                if let Ok(Some(monitor)) = win.current_monitor() {
-                    // Span the full width of the monitor and pin to its top edge.
-                    // The window is transparent + click-through, so the empty area
-                    // is invisible; the bar centers within it via CSS and is never
-                    // clipped no matter how wide it grows. The bar sits ~50px down
-                    // (see #bar `top` in glass.css).
-                    let scr = monitor.size();
-                    let pos = monitor.position();
-                    let _ = win.set_size(tauri::PhysicalSize { width: scr.width, height: 200 });
-                    let _ = win.set_position(tauri::PhysicalPosition { x: pos.x, y: pos.y });
-                }
-                let _ = win.show();
+                crate::commands::position_and_show_overlay(&win);
             }
 
             // Off the main (WebView2/STA) thread: self-register for logon launch,
