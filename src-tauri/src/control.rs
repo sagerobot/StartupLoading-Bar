@@ -25,8 +25,11 @@ pub fn should_prevent_exit() -> bool {
 }
 
 use windows::core::HSTRING;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
+    INFINITE,
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -80,6 +83,47 @@ pub fn acquire_singleton() -> bool {
                 }
             }
             Err(_) => true,
+        }
+    }
+}
+
+const SHOW_EVENT_NAME: &str = r"Global\StartupLoadingBarShow";
+
+/// Spawn a background thread that owns a named auto-reset event and, each time
+/// it is signaled (by a second `--control` launch), shows/creates the dashboard
+/// on the main thread. The resident instance calls this once.
+pub fn spawn_show_waiter(app: tauri::AppHandle) {
+    std::thread::spawn(move || unsafe {
+        let name = HSTRING::from(SHOW_EVENT_NAME);
+        // Auto-reset (false manual-reset), initially nonsignaled.
+        let event = match CreateEventW(None, false, false, &name) {
+            Ok(h) => h,
+            Err(_) => return,
+        };
+        loop {
+            if WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0 {
+                break;
+            }
+            let app = app.clone();
+            let _ = app.clone().run_on_main_thread(move || {
+                show_or_create_dashboard(&app);
+            });
+        }
+    });
+}
+
+/// Signal the resident instance to show its dashboard. Returns true if a resident
+/// instance's event existed and was signaled.
+pub fn signal_show() -> bool {
+    unsafe {
+        let name = HSTRING::from(SHOW_EVENT_NAME);
+        match OpenEventW(EVENT_MODIFY_STATE, false, &name) {
+            Ok(handle) => {
+                let ok = SetEvent(handle).is_ok();
+                let _ = CloseHandle(handle);
+                ok
+            }
+            Err(_) => false,
         }
     }
 }
@@ -152,6 +196,7 @@ pub fn setup_control(app: &tauri::App) -> tauri::Result<()> {
 
     let handle = app.handle();
     mark_resident();
+    spawn_show_waiter(handle.clone());
     build_tray(handle)?;
     create_dashboard(handle)?; // --control always opens the dashboard
     Ok(())

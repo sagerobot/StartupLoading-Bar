@@ -17,8 +17,11 @@ pub fn run() {
     // doesn't slow the desktop coming up.
     crate::launch::lower_priority();
 
-    // Control mode: abort if another Control Center is already running.
-    if std::env::args().any(|a| a == "--control") && !crate::control::acquire_singleton() {
+    // Control mode: if another instance is already resident, tell it to show its
+    // dashboard and exit; otherwise we hold the singleton and become resident.
+    let is_control = std::env::args().any(|a| a == "--control");
+    if is_control && !crate::control::acquire_singleton() {
+        crate::control::signal_show();
         return;
     }
 
@@ -91,6 +94,18 @@ pub fn run() {
                 history.record_boot(&ids, &outcome.order);
                 let _ = history.save();
             });
+
+            // Off the critical path: claim the singleton and listen for a
+            // show-signal so the Start Menu shortcut focuses THIS instance
+            // instead of starting a second one. (Cheap CreateMutexW — not the
+            // single-instance plugin, so it never exits the process.)
+            let signal_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                if crate::control::acquire_singleton() {
+                    crate::control::spawn_show_waiter(signal_handle);
+                }
+            });
+
             Ok(())
         })
         .build(tauri::generate_context!())
