@@ -104,10 +104,11 @@ pub fn spawn_show_waiter(app: tauri::AppHandle) {
             if WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0 {
                 break;
             }
-            let app = app.clone();
-            let _ = app.clone().run_on_main_thread(move || {
-                show_or_create_dashboard(&app);
-            });
+            // Run on THIS waiter thread, not the main thread: showing/creating
+            // the dashboard may build a WebView2 window, and `build()` deadlocks
+            // if called on the main event-loop thread. Window ops dispatch fine
+            // from a worker thread.
+            show_or_create_dashboard(&app);
         }
     });
 }
@@ -179,7 +180,16 @@ fn handle_close_request(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
 /// show the dashboard. The caller destroys the overlay afterward (boot path).
 pub fn go_resident(app: &tauri::AppHandle, show_dashboard: bool) {
     mark_resident();
-    let _ = build_tray(app);
+    // The tray's menu/click events are delivered on the main message loop, so
+    // build it on the main thread (tray build returns immediately — no deadlock).
+    // The dashboard WINDOW is the opposite: `build()` blocks until the main loop
+    // drives WebView2 creation, so it deadlocks if called on the main thread and
+    // must run on a worker. go_resident is therefore always called from a worker
+    // thread (see finish_overlay), and only the tray is marshaled to main.
+    let app_tray = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = build_tray(&app_tray);
+    });
     if show_dashboard {
         show_or_create_dashboard(app);
     }

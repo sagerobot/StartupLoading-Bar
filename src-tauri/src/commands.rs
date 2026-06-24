@@ -99,13 +99,26 @@ pub fn open_system_target(key: String) -> Result<(), String> {
 /// run or when `post_boot == "show"`.
 #[tauri::command]
 pub fn finish_overlay(app: tauri::AppHandle) {
-    use tauri::Manager;
     let cfg = Config::load();
     let show = crate::control::should_show_dashboard(cfg.onboarded, &cfg.post_boot);
-    crate::control::go_resident(&app, show);
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.destroy();
-    }
+    // Tauri runs sync commands on the MAIN thread. Building a WebView2 window
+    // blocks the calling thread until the main event loop drives creation, so
+    // building on the main thread deadlocks (the loop can't pump while blocked)
+    // and the dashboard comes up blank. Do the resident transition — which
+    // creates the dashboard window — on a separate OS thread so `build()`
+    // dispatches to the free main loop. (`--control` avoids this by building in
+    // `.setup()`, before the loop starts.)
+    std::thread::spawn(move || {
+        use tauri::Manager;
+        // Mark resident before destroying the overlay (the last window) so the
+        // exit guard keeps the process alive during the gap before the dashboard
+        // exists.
+        crate::control::mark_resident();
+        if let Some(overlay) = app.get_webview_window("overlay") {
+            let _ = overlay.destroy();
+        }
+        crate::control::go_resident(&app, show);
+    });
 }
 
 /// Persist the user's onboarding choices, mark onboarded, then perform the close
