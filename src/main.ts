@@ -1,7 +1,6 @@
 import "./glass/glass.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { GlassRenderer, AppView, Config } from "./glass/render";
 
 type MonitorEvent =
@@ -31,7 +30,11 @@ async function main() {
         else buffered.push(ev.id);
       } else if (ev.kind === "ready") {
         renderer.showReady(ev.elapsed_secs, lingerSecs, () => {
-          getCurrentWindow().close();
+          // Hand off to Rust: become the resident tray app instead of closing
+          // (closing the only window would exit the process).
+          invoke("finish_overlay").catch((e) =>
+            console.error("[overlay] finish_overlay failed:", e)
+          );
         });
       }
     });

@@ -93,6 +93,41 @@ pub fn open_system_target(key: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Called by the overlay frontend once the loading bar's completion sequence
+/// finishes. Transitions this boot process into the resident tray app instead
+/// of letting the window close (which would exit). Shows the dashboard on first
+/// run or when `post_boot == "show"`.
+#[tauri::command]
+pub fn finish_overlay(app: tauri::AppHandle) {
+    use tauri::Manager;
+    let cfg = Config::load();
+    let show = crate::control::should_show_dashboard(cfg.onboarded, &cfg.post_boot);
+    crate::control::go_resident(&app, show);
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let _ = overlay.destroy();
+    }
+}
+
+/// Persist the user's onboarding choices, mark onboarded, then perform the close
+/// they just triggered (hide to tray, or quit). Inputs are sanitized to the two
+/// allowed values each.
+#[tauri::command]
+pub fn complete_onboarding(app: tauri::AppHandle, post_boot: String, close_action: String) {
+    use tauri::Manager;
+    let mut cfg = Config::load();
+    cfg.onboarded = true;
+    cfg.post_boot = if post_boot == "tray" { "tray" } else { "show" }.to_string();
+    cfg.close_action = if close_action == "exit" { "exit" } else { "minimize" }.to_string();
+    let _ = cfg.save();
+
+    if cfg.close_action == "exit" {
+        crate::control::begin_quit();
+        app.exit(0);
+    } else if let Some(w) = app.get_webview_window("control") {
+        let _ = w.hide();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
