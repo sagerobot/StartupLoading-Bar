@@ -1,0 +1,39 @@
+:root {
+  --cc-bg: #14181f;
+  --cc-surface: #1c222c;
+  --cc-text: #e6ebf2;
+  --cc-muted: #9aa6b6;
+  --cc-accent: #18c98b;
+  --cc-border: rgba(255, 255, 255, 0.1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--cc-bg);
+  color: var(--cc-text);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+#app { max-width: 760px; margin: 0 auto; padding: 28px 24px; }
+h1 { font-size: 20px; margin: 0 0 20px; }
+.card {
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  padding: 18px 18px 20px;
+}
+.card h2 { font-size: 15px; margin: 0 0 4px; }
+.muted { color: var(--cc-muted); font-size: 13px; margin: 0 0 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+button {
+  appearance: none;
+  cursor: pointer;
+  font: 600 13px "Segoe UI", system-ui, sans-serif;
+  color: var(--cc-text);
+  background: #232b37;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  padding: 9px 14px;
+  transition: background 0.15s, border-color 0.15s;
+}
+button:hover { background: #2b3543; border-color: var(--cc-accent); }

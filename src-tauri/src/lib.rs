@@ -1,6 +1,7 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 pub mod commands;
 pub mod config;
+pub mod control;
 pub mod detector;
 pub mod history;
 pub mod icons;
@@ -16,6 +17,11 @@ pub fn run() {
     // doesn't slow the desktop coming up.
     crate::launch::lower_priority();
 
+    // Control mode: abort if another Control Center is already running.
+    if std::env::args().any(|a| a == "--control") && !crate::control::acquire_singleton() {
+        return;
+    }
+
     tauri::Builder::default()
         // NOTE: tauri-plugin-single-instance removed — on the fast release
         // startup path it raced and exited the process (code 0) before the
@@ -27,10 +33,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_startup_apps,
             commands::get_icons,
-            commands::get_config
+            commands::get_config,
+            commands::open_system_target
         ])
         .setup(|app| {
             use tauri::Manager;
+
+            let control_mode = std::env::args().any(|a| a == "--control");
+            if control_mode {
+                crate::control::setup_control(app)?;
+                return Ok(());
+            }
 
             // Show the overlay window ASAP; all heavier work runs off-thread.
             if let Some(win) = app.get_webview_window("overlay") {
