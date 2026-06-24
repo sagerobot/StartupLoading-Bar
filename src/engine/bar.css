@@ -50,7 +50,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 #bar.compressed .seg .nm { font-size: 10px; }
 
 #bar.alldone { animation: donepulse .8s ease; }
-@keyframes donepulse { 50% { box-shadow: 0 0 26px 4px rgba(78,240,176,.7); } }
+@keyframes donepulse { 50% { box-shadow: 0 0 26px 4px var(--glow, rgba(78,240,176,.7)); } }
 
 #bar.fading { opacity: 0; transition: opacity .6s ease; }
 
@@ -59,7 +59,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
   display: none; align-items: center; gap: 8px; height: 40px; padding: 0 18px;
   border-radius: 20px; color: var(--done-text, #06301f);
   background: linear-gradient(180deg, var(--fill-start, #4ef0b0), var(--fill-end, #18c98b));
-  box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 18px rgba(78,240,176,.5);
+  box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 18px var(--glow, rgba(78,240,176,.5));
   font: 700 14px "Segoe UI", system-ui, sans-serif; cursor: pointer;
 }
 #chip.show { display: inline-flex; animation: chipin .4s ease; }
