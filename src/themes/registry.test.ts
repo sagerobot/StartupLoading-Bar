@@ -19,6 +19,8 @@ describe("theme registry", () => {
     expect([...g.keys()].sort()).toEqual([...m.keys()].sort());
     // ...but a genuinely different skin.
     expect(g.get("--bar-bg")).not.toBe(m.get("--bar-bg"));
+    // Glass shimmers, Minimal is flat — these are the literal CSS-var values
+    // (strings written to `opacity`), not booleans.
     expect(g.get("--shimmer-opacity")).toBe("1");
     expect(m.get("--shimmer-opacity")).toBe("0");
   });
