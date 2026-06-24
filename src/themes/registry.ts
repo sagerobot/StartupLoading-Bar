@@ -1,12 +1,14 @@
 import type { ThemeManifest } from "./types";
 import { glass } from "./glass";
 import { minimal } from "./minimal";
+import { synthwave } from "./synthwave";
 
 export const DEFAULT_THEME = "glass";
 
 const REGISTRY: Record<string, ThemeManifest> = {
   [glass.id]: glass,
   [minimal.id]: minimal,
+  [synthwave.id]: synthwave,
 };
 
 /** Look up a theme manifest by id, falling back to the default theme for an

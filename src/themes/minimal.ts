@@ -17,5 +17,6 @@ export const minimal: ThemeManifest = {
     { key: "done-text",       label: "Done text",      type: "color",  cssVar: "--done-text",       default: "#ffffff" },
     { key: "current-text",    label: "Current text",   type: "color",  cssVar: "--current-text",    default: "#cfe0ff" },
     { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "0" },
+    { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(91,140,255,.5)" },
   ],
 };

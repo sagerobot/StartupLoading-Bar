@@ -16,5 +16,6 @@ export const glass: ThemeManifest = {
     { key: "done-text",       label: "Done text",      type: "color",  cssVar: "--done-text",       default: "#06301f" },
     { key: "current-text",    label: "Current text",   type: "color",  cssVar: "--current-text",    default: "#063" },
     { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "1" },
+    { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(78,240,176,.6)" },
   ],
 };
