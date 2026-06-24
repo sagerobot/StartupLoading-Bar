@@ -12,6 +12,13 @@ document.querySelectorAll<HTMLButtonElement>("button[data-target]").forEach((btn
   });
 });
 
+// Appearance: spawn the real overlay in demo mode to preview the look.
+document.getElementById("preview-bar")!.addEventListener("click", () => {
+  invoke("preview_overlay").catch((e) =>
+    console.error("[control] preview_overlay failed:", e)
+  );
+});
+
 // First-run onboarding: Rust emits this when the window is closed before the
 // user has chosen how the app should behave.
 const overlay = document.getElementById("onboarding")!;
