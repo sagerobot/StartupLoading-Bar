@@ -21,7 +21,9 @@ document.getElementById("ob-confirm")!.addEventListener("click", () => {
   const postBoot = (document.querySelector('input[name="post_boot"]:checked') as HTMLInputElement).value;
   const closeAction = (document.querySelector('input[name="close_action"]:checked') as HTMLInputElement).value;
   // Rust persists the choice and then performs the close (hide or quit).
-  invoke("complete_onboarding", { postBoot, closeAction }).catch((e) =>
-    console.error("[control] complete_onboarding failed:", e)
-  );
+  invoke("complete_onboarding", { postBoot, closeAction })
+    .then(() => overlay.classList.remove("show"))
+    .catch((e) =>
+      console.error("[control] complete_onboarding failed:", e)
+    );
 });
