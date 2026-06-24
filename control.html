@@ -18,6 +18,27 @@
           <button data-target="power-classic">Classic Power Options</button>
         </div>
       </section>
+      <div id="onboarding" class="ob-overlay" aria-hidden="true">
+        <div class="ob-card" role="dialog" aria-modal="true" aria-labelledby="ob-title">
+          <h2 id="ob-title">Before you go — how should this app behave?</h2>
+
+          <fieldset class="ob-group">
+            <legend>After the loading bar each startup:</legend>
+            <label><input type="radio" name="post_boot" value="show" checked /> Show this dashboard</label>
+            <label><input type="radio" name="post_boot" value="tray" /> Stay in the tray (open it yourself)</label>
+          </fieldset>
+
+          <fieldset class="ob-group">
+            <legend>When you click the window's ✕:</legend>
+            <label><input type="radio" name="close_action" value="minimize" checked /> Minimize to the tray</label>
+            <label><input type="radio" name="close_action" value="exit" /> Close the app</label>
+          </fieldset>
+
+          <div class="ob-actions">
+            <button id="ob-confirm">Save</button>
+          </div>
+        </div>
+      </div>
     </main>
     <script type="module" src="/src/control/control.ts"></script>
   </body>

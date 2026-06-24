@@ -37,3 +37,23 @@ button {
   transition: background 0.15s, border-color 0.15s;
 }
 button:hover { background: #2b3543; border-color: var(--cc-accent); }
+.ob-overlay {
+  position: fixed; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.ob-overlay.show { display: flex; }
+.ob-card {
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  padding: 22px 22px 18px;
+  width: min(440px, 90vw);
+}
+.ob-card h2 { font-size: 16px; margin: 0 0 16px; }
+.ob-group { border: none; margin: 0 0 14px; padding: 0; }
+.ob-group legend { color: var(--cc-muted); font-size: 13px; margin-bottom: 8px; padding: 0; }
+.ob-group label { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 5px 0; cursor: pointer; }
+.ob-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+#ob-confirm { background: var(--cc-accent); border-color: transparent; color: #06231a; }
+#ob-confirm:hover { background: #15b87e; border-color: transparent; }
