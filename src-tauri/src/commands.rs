@@ -69,6 +69,15 @@ pub fn get_config() -> Config {
     Config::load()
 }
 
+/// Persist the user's chosen theme. The frontend sends a known theme id; an
+/// unknown id is still saved (the renderer falls back to the default theme).
+#[tauri::command]
+pub fn set_theme(theme: String) -> Result<(), String> {
+    let mut cfg = Config::load();
+    cfg.theme = theme;
+    cfg.save().map_err(|e| e.to_string())
+}
+
 /// Map a known settings key to (program, args). Pure + unit-tested.
 fn system_target_argv(key: &str) -> Option<(&'static str, &'static [&'static str])> {
     match key {

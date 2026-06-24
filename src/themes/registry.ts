@@ -14,3 +14,10 @@ const REGISTRY: Record<string, ThemeManifest> = {
 export function getTheme(id: string): ThemeManifest {
   return REGISTRY[id] ?? REGISTRY[DEFAULT_THEME];
 }
+
+/** Ordered list of selectable themes (id + display name) for UI listing —
+ *  e.g. the Control Center's theme buttons. */
+export const THEME_LIST: ReadonlyArray<{ id: string; name: string }> = [
+  { id: glass.id, name: glass.name },
+  { id: minimal.id, name: minimal.name },
+];
