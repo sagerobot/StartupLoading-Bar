@@ -1,0 +1,21 @@
+import type { ThemeManifest } from "./types";
+
+/** Flat, opaque skin: no blur, square-ish corners, single blue accent, shimmer
+ *  off. Same param keys as Glass with different values — switching to it must
+ *  restyle the bar with no renderer or structural-CSS change. */
+export const minimal: ThemeManifest = {
+  id: "minimal",
+  name: "Minimal",
+  params: [
+    { key: "bar-bg",          label: "Bar background", type: "color",  cssVar: "--bar-bg",          default: "#1c222c" },
+    { key: "bar-border",      label: "Bar border",     type: "color",  cssVar: "--bar-border",      default: "rgba(255,255,255,.10)" },
+    { key: "bar-radius",      label: "Corner radius",  type: "length", cssVar: "--bar-radius",      default: "8px" },
+    { key: "bar-blur",        label: "Backdrop blur",  type: "length", cssVar: "--bar-blur",        default: "0px" },
+    { key: "seg-text",        label: "Segment text",   type: "color",  cssVar: "--seg-text",        default: "#9aa6b6" },
+    { key: "fill-start",      label: "Fill start",     type: "color",  cssVar: "--fill-start",      default: "#5b8cff" },
+    { key: "fill-end",        label: "Fill end",       type: "color",  cssVar: "--fill-end",        default: "#3a6dff" },
+    { key: "done-text",       label: "Done text",      type: "color",  cssVar: "--done-text",       default: "#ffffff" },
+    { key: "current-text",    label: "Current text",   type: "color",  cssVar: "--current-text",    default: "#cfe0ff" },
+    { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "0" },
+  ],
+};
