@@ -1,7 +1,7 @@
-import "./glass/glass.css";
+import "./engine/bar.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { GlassRenderer, AppView, Config } from "./glass/render";
+import { BarRenderer, AppView, Config } from "./engine/render";
 
 type MonitorEvent =
   | { kind: "app-launched"; id: string }
@@ -10,7 +10,7 @@ type MonitorEvent =
 
 async function main() {
   const bar = document.getElementById("bar")!;
-  const renderer = new GlassRenderer(bar);
+  const renderer = new BarRenderer(bar);
 
   let appsReady = false;
   const buffered: string[] = [];

@@ -14,7 +14,7 @@ export interface Config {
 
 interface SegNode { el: HTMLElement; img: HTMLImageElement; }
 
-export class GlassRenderer {
+export class BarRenderer {
   private bar: HTMLElement;
   private apps: AppView[] = [];
   private given: string[] = [];
