@@ -65,11 +65,13 @@ Recreates the overlay window so the frontend's demo branch can render it.
   and sets click-through (`set_ignore_cursor_events(true)`), then shows it — the
   same steps the boot path runs in `lib.rs`. To avoid duplicating that logic, the
   positioning + click-through is extracted into a shared helper
-  `crate::control::position_overlay(&win)` (or a free fn in a suitable module) that
-  both the boot setup and the preview command call.
+  `crate::commands::position_and_show_overlay(&win)` that both the boot setup and
+  the preview command call.
 - **Idempotent / restartable:** if an `"overlay"` window already exists (a previous
-  preview still on screen), destroy it first, then build fresh, so a second click
-  is a clean restart.
+  preview still on screen), restart the cycle **in place** by reloading the window
+  (`win.eval("window.location.reload()")`) rather than destroying and rebuilding —
+  this avoids a same-label destroy/build race and is a clean restart. (The actual
+  helper is `crate::commands::position_and_show_overlay`.)
 - Best-effort: build/positioning errors are logged and swallowed (consistent with
   the other overlay/window paths). Registered in `lib.rs`'s `generate_handler!`.
 
@@ -103,7 +105,7 @@ demo logic is isolated/testable:
 ```
 control.ts ──invoke("preview_overlay")──▶ commands.rs
         │                                     │ (worker thread)
-        │                          destroy any existing "overlay" window,
+        │                          reload if an "overlay" window exists, else
         │                          build "overlay" (index.html?demo=1),
         │                          position_overlay(), show
         ▼                                     ▼
@@ -122,8 +124,8 @@ throughout (closing the preview leaves the control window open).
 ## Error handling
 
 - `get_startup_apps` fails or returns empty → `demoApps` canned fallback set.
-- Second click while a preview is showing → command destroys and recreates the
-  window (predictable restart).
+- Second click while a preview is showing → command reloads the existing window
+  in place (predictable restart; avoids a same-label destroy/build race).
 - Window build/position failure → logged, swallowed (best-effort).
 - A `listen`/`invoke` failure in the demo path must not leave a stuck window:
   the close still fires from `onDone`; if rendering throws, the existing `main.ts`

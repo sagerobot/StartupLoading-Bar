@@ -30,6 +30,9 @@ export function runPreview(
   apps.forEach((app, i) => {
     window.setTimeout(() => renderer.markLaunched(app.id), (i + 1) * STEP_MS);
   });
+  // `readyAt` (ms) is both when the completion sequence fires and the
+  // simulated "took Ns" elapsed shown on the chip (readyAt / 1000 seconds) —
+  // this is a preview, so the elapsed is synthetic, not wall-clock.
   const readyAt = (apps.length + 1) * STEP_MS;
   window.setTimeout(
     () => renderer.showReady(readyAt / 1000, cfg.confirmation_linger_secs, onDone),

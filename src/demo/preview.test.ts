@@ -12,5 +12,6 @@ describe("demoApps", () => {
     const out = demoApps([]);
     expect(out.length).toBeGreaterThan(0);
     expect(out.every((a) => a.id !== "" && a.name !== "")).toBe(true);
+    expect(out.every((a) => !a.provisional)).toBe(true);
   });
 });
