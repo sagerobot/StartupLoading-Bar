@@ -10,6 +10,12 @@ pub struct Config {
     pub confirmation_linger_secs: u64,
     pub run_at_login: bool,
     pub compression_mode: String,
+    /// First-run onboarding has completed (set true after the dialog).
+    pub onboarded: bool,
+    /// After the loading bar: "show" the dashboard, or stay "tray"-only.
+    pub post_boot: String,
+    /// Dashboard X-button behavior: "minimize" to tray or "exit" the app.
+    pub close_action: String,
 }
 
 impl Default for Config {
@@ -20,6 +26,9 @@ impl Default for Config {
             confirmation_linger_secs: 5,
             run_at_login: true,
             compression_mode: "current-keeps-name".to_string(),
+            onboarded: false,
+            post_boot: "show".to_string(),
+            close_action: "minimize".to_string(),
         }
     }
 }
@@ -67,6 +76,14 @@ mod tests {
     }
 
     #[test]
+    fn new_defaults_are_sensible() {
+        let c = Config::default();
+        assert!(!c.onboarded);
+        assert_eq!(c.post_boot, "show");
+        assert_eq!(c.close_action, "minimize");
+    }
+
+    #[test]
     fn round_trips_through_toml() {
         let c = Config { confirmation_linger_secs: 9, ..Config::default() };
         let s = toml::to_string(&c).unwrap();
@@ -79,5 +96,14 @@ mod tests {
         // An older/partial config file should still load.
         let back: Config = toml::from_str("theme = \"glass\"").unwrap();
         assert_eq!(back, Config::default());
+    }
+
+    #[test]
+    fn missing_new_fields_fall_back_to_defaults() {
+        // A config written before these fields existed must still load.
+        let back: Config = toml::from_str("theme = \"glass\"").unwrap();
+        assert!(!back.onboarded);
+        assert_eq!(back.post_boot, "show");
+        assert_eq!(back.close_action, "minimize");
     }
 }

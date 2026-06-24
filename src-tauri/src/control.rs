@@ -10,6 +10,35 @@ use windows::Win32::System::Threading::CreateMutexW;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// What the dashboard's X button should do, given persisted settings.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CloseBehavior {
+    /// First run: show the onboarding dialog instead of closing.
+    Onboard,
+    /// Quit the whole app.
+    Exit,
+    /// Hide to tray (keep resident).
+    Hide,
+}
+
+/// Decide the close behavior. Unknown `close_action` values are treated as the
+/// safe default (hide), so a hand-edited config never bricks the window.
+pub fn close_behavior(onboarded: bool, close_action: &str) -> CloseBehavior {
+    if !onboarded {
+        CloseBehavior::Onboard
+    } else if close_action == "exit" {
+        CloseBehavior::Exit
+    } else {
+        CloseBehavior::Hide
+    }
+}
+
+/// After the loading bar, should the dashboard window be shown? Always on first
+/// run (onboarding); afterward only when `post_boot == "show"`.
+pub fn should_show_dashboard(onboarded: bool, post_boot: &str) -> bool {
+    !onboarded || post_boot == "show"
+}
+
 /// Control-mode single-instance guard. Creates a named mutex; if it already
 /// exists another Control Center is running and this launch should abort. Only
 /// ever called in control mode, so it cannot affect the boot/overlay path.
@@ -119,4 +148,35 @@ fn ensure_shortcut() {
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_run_always_onboards_on_close() {
+        assert_eq!(close_behavior(false, "minimize"), CloseBehavior::Onboard);
+        assert_eq!(close_behavior(false, "exit"), CloseBehavior::Onboard);
+    }
+
+    #[test]
+    fn onboarded_close_action_maps_to_exit_or_hide() {
+        assert_eq!(close_behavior(true, "exit"), CloseBehavior::Exit);
+        assert_eq!(close_behavior(true, "minimize"), CloseBehavior::Hide);
+        assert_eq!(close_behavior(true, "garbage"), CloseBehavior::Hide);
+    }
+
+    #[test]
+    fn first_run_always_shows_dashboard() {
+        assert!(should_show_dashboard(false, "tray"));
+        assert!(should_show_dashboard(false, "show"));
+    }
+
+    #[test]
+    fn onboarded_show_dashboard_follows_post_boot() {
+        assert!(should_show_dashboard(true, "show"));
+        assert!(!should_show_dashboard(true, "tray"));
+        assert!(!should_show_dashboard(true, "garbage"));
+    }
 }
