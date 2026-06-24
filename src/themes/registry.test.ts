@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getTheme, DEFAULT_THEME } from "./registry";
+import { getTheme, DEFAULT_THEME, THEME_LIST } from "./registry";
 import { resolveParams } from "./params";
 
 describe("theme registry", () => {
@@ -23,5 +23,12 @@ describe("theme registry", () => {
     // (strings written to `opacity`), not booleans.
     expect(g.get("--shimmer-opacity")).toBe("1");
     expect(m.get("--shimmer-opacity")).toBe("0");
+  });
+
+  it("THEME_LIST exposes every registered theme with a non-empty name", () => {
+    const listed = THEME_LIST.map((t) => t.id).sort();
+    expect(listed).toEqual(["glass", "minimal"]);
+    expect(THEME_LIST.every((t) => getTheme(t.id).id === t.id)).toBe(true);
+    expect(THEME_LIST.every((t) => t.name !== "")).toBe(true);
   });
 });

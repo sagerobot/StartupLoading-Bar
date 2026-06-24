@@ -37,6 +37,11 @@ button {
   transition: background 0.15s, border-color 0.15s;
 }
 button:hover { background: #2b3543; border-color: var(--cc-accent); }
+.theme-row { align-items: center; margin-bottom: 10px; }
+.row-label { color: var(--cc-muted); font-size: 13px; }
+.theme-buttons { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+button.active { background: var(--cc-accent); border-color: transparent; color: #06231a; }
+button.active:hover { background: #15b87e; border-color: transparent; }
 .ob-overlay {
   position: fixed; inset: 0; display: none;
   align-items: center; justify-content: center;

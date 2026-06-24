@@ -1,8 +1,10 @@
 import "./engine/bar.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BarRenderer, AppView, Config } from "./engine/render";
 import { applyTheme } from "./themes/params";
+import { demoApps, runPreview } from "./demo/preview";
 
 type MonitorEvent =
   | { kind: "app-launched"; id: string }
@@ -12,6 +14,16 @@ type MonitorEvent =
 async function main() {
   const bar = document.getElementById("bar")!;
   const renderer = new BarRenderer(bar);
+
+  // Demo/preview mode: the Control Center opened this overlay with ?demo=1.
+  // Play a simulated cycle instead of listening for real monitor events, and
+  // close our own window at the end (never finish_overlay → resident handoff).
+  if (new URLSearchParams(location.search).has("demo")) {
+    await runDemo(renderer);
+    return;
+  }
+
+  // ----- existing boot path below, unchanged -----
 
   let appsReady = false;
   const buffered: string[] = [];
@@ -60,6 +72,32 @@ async function main() {
   invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })
     .then((icons) => renderer.applyIcons(icons))
     .catch((e) => console.error("[overlay] icon load failed:", e));
+}
+
+/** Demo mode: load the real apps + theme, paint, and play a simulated startup
+ *  cycle, then close this preview window. Falls back to a canned app set when
+ *  no startup apps are detected. */
+async function runDemo(renderer: BarRenderer) {
+  const [real, cfg] = await Promise.all([
+    invoke<AppView[]>("get_startup_apps").catch(() => [] as AppView[]),
+    invoke<Config>("get_config"),
+  ]);
+  applyTheme(cfg.theme);
+
+  const apps = demoApps(real);
+  renderer.setApps(apps);
+
+  // Icons load after first paint (canned apps have none — the lookup just
+  // returns nothing for them).
+  invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })
+    .then((icons) => renderer.applyIcons(icons))
+    .catch((e) => console.error("[demo] icon load failed:", e));
+
+  runPreview(renderer, apps, cfg, () => {
+    getCurrentWindow()
+      .close()
+      .catch((e) => console.error("[demo] window close failed:", e));
+  });
 }
 
 main().catch((err) => {
