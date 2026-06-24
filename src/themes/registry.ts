@@ -16,8 +16,7 @@ export function getTheme(id: string): ThemeManifest {
 }
 
 /** Ordered list of selectable themes (id + display name) for UI listing —
- *  e.g. the Control Center's theme buttons. */
-export const THEME_LIST: ReadonlyArray<{ id: string; name: string }> = [
-  { id: glass.id, name: glass.name },
-  { id: minimal.id, name: minimal.name },
-];
+ *  e.g. the Control Center's theme buttons. Derived from REGISTRY so a newly
+ *  registered theme appears automatically (no second list to maintain). */
+export const THEME_LIST: ReadonlyArray<{ id: string; name: string }> =
+  Object.values(REGISTRY).map((t) => ({ id: t.id, name: t.name }));
