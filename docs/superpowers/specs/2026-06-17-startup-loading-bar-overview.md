@@ -164,7 +164,7 @@ Phasing maps onto these levels (see §8).
 | Phase | Theme level | Outcome |
 |-------|-------------|---------|
 | **1 — Core** ✅ done | One flagship theme (built to L2 shape, hard-coded) | Detector + Monitor + overlay + flagship segmented-pill theme + logon auto-launch + fade-to-confirmation. Plus (post-1) dynamic reordering, relevance/readiness tuning, early-launch speed, and the resident-tray Control Center. Proves the magic; fully usable. |
-| **2A — Theme contract** | L1 + a 2nd theme | The load-bearing slice: make the overlay render purely from data (params injected as CSS custom properties, no styling hard-coded in render logic), extract Glass into a manifest-shaped bundle, and add **one second built-in theme** to validate the seam. No settings UI yet. Small/medium; de-risks the contract before more surface depends on it. |
+| **2A — Theme contract** ✅ done | L1 + a 2nd theme | The load-bearing slice: overlay renders purely from data (params injected as CSS custom properties), Glass extracted into a manifest, and **Minimal** added as the validating second theme. Selected via `Config.theme`; no settings UI yet (that is 2B). |
 | **2B — Theming engine** | L1 + L2 | The rest of the engine on top of 2A's contract: more built-in themes, theme picker, per-theme customization (colors, toggles, compression mode), real settings UI with live preview. |
 | **3 — Ecosystem** | L3 | Full-template/plugin themes + theme import/export/sharing for the community. |
 
