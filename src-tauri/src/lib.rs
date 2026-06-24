@@ -91,6 +91,15 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            // Keep the tray-resident process alive when the last window closes;
+            // an intentional quit sets the QUITTING flag to let the exit through.
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if crate::control::should_prevent_exit() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

@@ -1,8 +1,28 @@
 use std::os::windows::process::CommandExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// True once the app has committed to running resident in the tray. Gates
+/// `prevent_exit` so we never keep a windowless process alive before the tray
+/// exists.
+static RESIDENT: AtomicBool = AtomicBool::new(false);
+/// Set just before an intentional quit so the exit guard lets it through.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_resident() {
+    RESIDENT.store(true, Ordering::SeqCst);
+}
+pub fn begin_quit() {
+    QUITTING.store(true, Ordering::SeqCst);
+}
+/// Keep the process alive on the last-window-closed event only while resident
+/// and not deliberately quitting.
+pub fn should_prevent_exit() -> bool {
+    RESIDENT.load(Ordering::SeqCst) && !QUITTING.load(Ordering::SeqCst)
+}
 
 use windows::core::HSTRING;
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
@@ -64,6 +84,63 @@ pub fn acquire_singleton() -> bool {
     }
 }
 
+/// Create the Control Center window with the close handler wired in. Does not
+/// show onboarding by itself — that is driven by `handle_close_request`.
+pub fn create_dashboard(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let win = WebviewWindowBuilder::new(app, "control", WebviewUrl::App("control.html".into()))
+        .title("Startup Loading Bar")
+        .inner_size(900.0, 600.0)
+        .resizable(true)
+        .build()?;
+
+    let app_handle = app.clone();
+    let win_for_event = win.clone();
+    win.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            handle_close_request(&app_handle, &win_for_event);
+        }
+    });
+    Ok(win)
+}
+
+/// Show the existing dashboard (or create it if it doesn't exist yet) and focus it.
+pub fn show_or_create_dashboard(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("control") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    } else if let Ok(w) = create_dashboard(app) {
+        let _ = w.set_focus();
+    }
+}
+
+/// Decide what the dashboard's X button does from persisted settings.
+fn handle_close_request(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let cfg = crate::config::Config::load();
+    match close_behavior(cfg.onboarded, &cfg.close_action) {
+        CloseBehavior::Onboard => {
+            let _ = app.emit_to("control", "show-onboarding", ());
+        }
+        CloseBehavior::Exit => {
+            begin_quit();
+            app.exit(0);
+        }
+        CloseBehavior::Hide => {
+            let _ = win.hide();
+        }
+    }
+}
+
+/// Become a resident tray app: mark resident, build the tray, and optionally
+/// show the dashboard. The caller destroys the overlay afterward (boot path).
+pub fn go_resident(app: &tauri::AppHandle, show_dashboard: bool) {
+    mark_resident();
+    let _ = build_tray(app);
+    if show_dashboard {
+        show_or_create_dashboard(app);
+    }
+}
+
 /// Build the Control Center window + tray. The overlay window (auto-created from
 /// tauri.conf) is unused in control mode, so destroy it.
 pub fn setup_control(app: &tauri::App) -> tauri::Result<()> {
@@ -73,26 +150,14 @@ pub fn setup_control(app: &tauri::App) -> tauri::Result<()> {
         let _ = overlay.destroy();
     }
 
-    let win = WebviewWindowBuilder::new(app, "control", WebviewUrl::App("control.html".into()))
-        .title("Startup Loading Bar")
-        .inner_size(900.0, 600.0)
-        .resizable(true)
-        .build()?;
-
-    // Close hides to the tray instead of exiting.
-    let hidden = win.clone();
-    win.on_window_event(move |event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            let _ = hidden.hide();
-        }
-    });
-
-    build_tray(app)?;
+    let handle = app.handle();
+    mark_resident();
+    build_tray(handle)?;
+    create_dashboard(handle)?; // --control always opens the dashboard
     Ok(())
 }
 
-fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+pub fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Control Center", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -108,13 +173,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => {
-                if let Some(w) = app.get_webview_window("control") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+            "open" => show_or_create_dashboard(app),
+            "quit" => {
+                begin_quit();
+                app.exit(0);
             }
-            "quit" => app.exit(0),
             _ => {}
         })
         .build(app)?;
