@@ -1,8 +1,53 @@
 # Phase 2 — Theming Engine (Multiple Themes + Customization + Settings UI)
 
-**Date:** 2026-06-17
-**Status:** Designed, not started (build after Phase 1)
+**Date:** 2026-06-17 (sequencing split added 2026-06-24)
+**Status:** Designed; split into **2A (theme contract)** → **2B (engine)**. 2A is next.
 **Parent:** `2026-06-17-startup-loading-bar-overview.md`
+
+---
+
+## 0. Sequencing: 2A (contract) before 2B (engine)
+
+This phase ships in two slices so the **theme contract** — the interface every
+visual surface renders through — is established and validated *before* the broad
+UI surface is built on top of it.
+
+### 2A — Theme contract (do first, small/medium)
+
+The load-bearing slice. No settings UI; the chosen theme is still selected in
+config/code. Scope:
+
+- **Data-driven render.** The overlay renders purely from monitor state + a
+  resolved param set. Today `main.ts` hard-codes `import "./glass/glass.css"` and
+  `new GlassRenderer(...)`, and `glass.css` bakes literal colors
+  (`#cbd4e0`, `rgba(17,21,28,.72)`). 2A lifts every customizable value to a **CSS
+  custom property** with a default, and routes theme selection through a thin
+  loader interface instead of a hard import.
+- **Glass as a manifest-shaped bundle.** Formalize `src/glass/` into the theme
+  contract shape (manifest of params + render bundle) from §3 — but only the
+  schema the renderer actually consumes; keep it minimal and versioned.
+- **A second built-in theme** (e.g. Minimal — cheapest to express as a var/struct
+  swap). This is the point of 2A: a second concrete theme forces the seam to be
+  real rather than theoretical, and surfaces any Glass-specific assumptions baked
+  into the renderer.
+- **Regression:** the Phase 1 event/render tests run against *both* themes.
+
+**2A done =** the overlay renders through the contract; switching the configured
+theme between Glass and the second theme changes the bar with no renderer code
+changes; param defaults come from each manifest.
+
+### 2B — Theming engine (the rest of this doc)
+
+Built on 2A's now-validated contract: additional built-in themes, the settings
+window + gallery, per-theme customization controls, behavior options, and live
+preview. Everything below (§3–§8) is 2B unless it's the minimal contract 2A needs.
+
+> **Why this order:** stable interfaces are cheapest to set before more code
+> depends on the concrete implementation — so the **Startup Manager** and the
+> settings UI, built after 2A, are theme-aware from birth instead of retrofitted.
+> And you can't extract a good abstraction from one example, so 2A validates the
+> contract with a second theme before 2B commits to the full manifest/settings
+> machinery. See the overview roadmap's sequencing rule (§8).
 
 ---
 

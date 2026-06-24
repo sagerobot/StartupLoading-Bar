@@ -1,7 +1,7 @@
 # Startup Loading Bar — Project Overview & Roadmap
 
 **Date:** 2026-06-17
-**Status:** Design approved (brainstorming), pre-implementation
+**Status:** Phase 1 built & merged; Phase 2 split into 2A (theme contract) → 2B (engine), 2A next
 **Author:** sagerobot + Claude
 
 ---
@@ -163,14 +163,28 @@ Phasing maps onto these levels (see §8).
 
 | Phase | Theme level | Outcome |
 |-------|-------------|---------|
-| **1 — Core** | One flagship theme (built to L2 shape, hard-coded) | Detector + Monitor + overlay + flagship segmented-pill theme + logon auto-launch + fade-to-confirmation. Proves the magic; fully usable. |
-| **2 — Theming engine** | L1 + L2 | Multiple built-in themes, theme picker, per-theme customization (colors, toggles, compression mode), real settings UI. |
+| **1 — Core** ✅ done | One flagship theme (built to L2 shape, hard-coded) | Detector + Monitor + overlay + flagship segmented-pill theme + logon auto-launch + fade-to-confirmation. Plus (post-1) dynamic reordering, relevance/readiness tuning, early-launch speed, and the resident-tray Control Center. Proves the magic; fully usable. |
+| **2A — Theme contract** | L1 + a 2nd theme | The load-bearing slice: make the overlay render purely from data (params injected as CSS custom properties, no styling hard-coded in render logic), extract Glass into a manifest-shaped bundle, and add **one second built-in theme** to validate the seam. No settings UI yet. Small/medium; de-risks the contract before more surface depends on it. |
+| **2B — Theming engine** | L1 + L2 | The rest of the engine on top of 2A's contract: more built-in themes, theme picker, per-theme customization (colors, toggles, compression mode), real settings UI with live preview. |
 | **3 — Ecosystem** | L3 | Full-template/plugin themes + theme import/export/sharing for the community. |
+
+> **Sequencing rule (added during Phase 1 build):** the **theme contract is the
+> load-bearing interface** — the overlay, the Control Center, a future Startup
+> Manager, and the settings UI all render *through* it. Establish that interface
+> **early** (2A), but defer the broad UI surface (2B). Two reasons: (1) stable
+> interfaces are cheapest to set before more code depends on the concrete
+> implementation, so every feature built afterward is theme-aware from birth
+> instead of retrofitted; (2) you can't extract a good abstraction from a single
+> example — adding a *second* theme in 2A forces the seam to be real before the
+> full manifest/settings machinery is committed. The **Startup Manager** (fleshing
+> out the Control Center beyond Windows deep-links) slots in **after 2A** so it is
+> born themed rather than re-skinned later. The Control Center already chose
+> CSS-variable theming for exactly this forward-compat reason.
 
 Each phase has its own detailed design doc and gets its own implementation plan.
 
 - Phase 1: `2026-06-17-startup-loading-bar-phase-1-design.md`
-- Phase 2: `2026-06-17-startup-loading-bar-phase-2-design.md`
+- Phase 2 (2A + 2B): `2026-06-17-startup-loading-bar-phase-2-design.md`
 - Phase 3: `2026-06-17-startup-loading-bar-phase-3-design.md`
 
 ---
