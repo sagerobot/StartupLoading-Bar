@@ -391,8 +391,17 @@ pub fn apply_behavior_settings(mut cfg: Config, s: BehaviorSettings) -> Config {
 /// theme/customization/manager fields intact.
 #[tauri::command]
 pub fn set_behavior_settings(settings: BehaviorSettings) -> Result<(), String> {
-    let cfg = apply_behavior_settings(Config::load(), settings);
-    cfg.save().map_err(|e| e.to_string())
+    let before = Config::load();
+    let was_run_at_login = before.run_at_login;
+    let cfg = apply_behavior_settings(before, settings);
+    let run_at_login = cfg.run_at_login;
+    cfg.save().map_err(|e| e.to_string())?;
+    if run_at_login != was_run_at_login {
+        // Register/unregister the autostart entry off the main thread — schtasks /
+        // registry I/O must not block this command on Tauri's main (STA) thread.
+        std::thread::spawn(move || crate::launch::sync(run_at_login));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -69,12 +69,16 @@ export function mount(panel: HTMLElement) {
     };
   }
 
+  let saveTimer: number | undefined;
   function save() {
     lingerOut.textContent = `${linger.value}s`;
     offsetOut.textContent = `${offset.value}px`;
-    invoke("set_behavior_settings", { settings: current() }).catch((e) =>
-      console.error("[control] set_behavior_settings failed:", e)
-    );
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      invoke("set_behavior_settings", { settings: current() }).catch((e) =>
+        console.error("[control] set_behavior_settings failed:", e)
+      );
+    }, 150);
   }
 
   // Populate from saved config, then wire change handlers.
@@ -88,8 +92,10 @@ export function mount(panel: HTMLElement) {
     offset.value = String(cfg.bar_offset_px);
     offsetOut.textContent = `${cfg.bar_offset_px}px`;
     bounds.value = cfg.bar_bounds;
-    (panel.querySelector(`input[name="bh-post-boot"][value="${cfg.post_boot}"]`) as HTMLInputElement | null)?.setAttribute("checked", "");
-    (panel.querySelector(`input[name="bh-close"][value="${cfg.close_action}"]`) as HTMLInputElement | null)?.setAttribute("checked", "");
+    const postRadio = panel.querySelector<HTMLInputElement>(`input[name="bh-post-boot"][value="${cfg.post_boot}"]`);
+    if (postRadio) postRadio.checked = true;
+    const closeRadio = panel.querySelector<HTMLInputElement>(`input[name="bh-close"][value="${cfg.close_action}"]`);
+    if (closeRadio) closeRadio.checked = true;
     for (const el of panel.querySelectorAll("input, select")) {
       el.addEventListener("change", save);
       if (el instanceof HTMLInputElement && el.type === "range") el.addEventListener("input", save);

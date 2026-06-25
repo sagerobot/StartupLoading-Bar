@@ -42,9 +42,7 @@ body {
 .panel[hidden] { display: none; }
 .panel h2 { font-size: 18px; margin: 0 0 4px; }
 
-h1 { font-size: 20px; margin: 0 0 20px; }
 .card { background: var(--cc-surface); border: 1px solid var(--cc-border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
-.card h2 { font-size: 15px; margin: 0 0 4px; }
 .muted { color: var(--cc-muted); font-size: 13px; margin: 0 0 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 button {
