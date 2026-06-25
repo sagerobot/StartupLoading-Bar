@@ -71,26 +71,13 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
                     continue;
                 }
             }
-            let raw = regval.to_string();
-            let expanded = expand_env(&raw);
-            let exe = match exe_from_command(&expanded) {
-                Some(p) => p,
+            // Shared with the Startup Manager's read_run_entries so the bar and
+            // the manager derive the SAME id for an app (rename/hide line up):
+            // env-expand, Squirrel-resolve, and require a real .exe.
+            let exe = match resolve_run_value(&regval.to_string()) {
+                Some(e) => e,
                 None => continue,
             };
-            // Squirrel launchers (Discord, Slack, GitHub Desktop) autostart as
-            // `Update.exe --processStart App.exe`. Resolve to the real app exe so
-            // it isn't dropped as an "update" helper and gets the right name/icon.
-            let exe = match process_start_target(&expanded) {
-                Some(target) => resolve_squirrel_exe(&exe, &target).unwrap_or(exe),
-                None => exe,
-            };
-            // Skip entries where the extracted path doesn't end in .exe.
-            // This filters out unquoted paths with spaces where only the
-            // first token (e.g. "C:\Program") was captured — those entries
-            // are not reliably parseable and would poison the list.
-            if !crate::detector::cmdline::path_is_exe(&exe) {
-                continue;
-            }
             let source = if run_once {
                 StartupSource::RegistryRunOnce { hive: hive.to_string(), wow64 }
             } else {
