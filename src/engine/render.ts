@@ -10,6 +10,11 @@ export interface Config {
   confirmation_linger_secs: number;
   run_at_login: boolean;
   compression_mode: string;
+  bar_anchor: string;
+  bar_offset_px: number;
+  bar_bounds: string;
+  post_boot: string;
+  close_action: string;
   theme_overrides: Record<string, Record<string, string>>;
 }
 

@@ -122,19 +122,68 @@ pub fn open_system_target(key: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Vertical edge the bar anchors to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Anchor { Top, Bottom }
+/// Whether placement uses the taskbar-excluding work area or the full monitor.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Bounds { WorkArea, FullMonitor }
+
+pub fn parse_anchor(s: &str) -> Anchor {
+    if s == "bottom" { Anchor::Bottom } else { Anchor::Top }
+}
+pub fn parse_bounds(s: &str) -> Bounds {
+    if s == "full-monitor" { Bounds::FullMonitor } else { Bounds::WorkArea }
+}
+
+/// Physical-pixel rect (x, y, width, height) for the overlay window. The window
+/// spans the full width of the chosen area and is exactly tall enough for the
+/// bar plus completion chip; the bar itself is offset from the anchored edge in
+/// CSS. Bottom anchor pins the window's bottom to the area's bottom edge, so
+/// "work-area + bottom" sits above the taskbar automatically.
+pub fn overlay_rect(
+    monitor_pos: (i32, i32),
+    monitor_size: (u32, u32),
+    work_pos: (i32, i32),
+    work_size: (u32, u32),
+    anchor: Anchor,
+    bounds: Bounds,
+    offset_px: u32,
+) -> (i32, i32, u32, u32) {
+    const BAND: u32 = 140; // room for the 68px bar + completion chip/glow
+    let (rx, ry, rw, rh) = match bounds {
+        Bounds::WorkArea => (work_pos.0, work_pos.1, work_size.0, work_size.1),
+        Bounds::FullMonitor => (monitor_pos.0, monitor_pos.1, monitor_size.0, monitor_size.1),
+    };
+    let height = offset_px + BAND;
+    let y = match anchor {
+        Anchor::Top => ry,
+        Anchor::Bottom => ry + rh as i32 - height as i32,
+    };
+    (rx, y, rw, height)
+}
+
 /// Make the overlay click-through, span the top edge of its monitor, and show
 /// it. Shared by the boot path (lib.rs setup) and the preview command so the
 /// positioning isn't duplicated. Best-effort: each step's error is ignored.
 pub fn position_and_show_overlay(win: &tauri::WebviewWindow) {
     let _ = win.set_ignore_cursor_events(true); // click-through
+    let cfg = crate::config::Config::load();
     if let Ok(Some(monitor)) = win.current_monitor() {
-        // The window is transparent + click-through, so the empty area is
-        // invisible; the bar centers within it via CSS. Span the full monitor
-        // width pinned to its top edge (the bar sits ~50px down via CSS).
-        let scr = monitor.size();
-        let pos = monitor.position();
-        let _ = win.set_size(tauri::PhysicalSize { width: scr.width, height: 200 });
-        let _ = win.set_position(tauri::PhysicalPosition { x: pos.x, y: pos.y });
+        let ms = monitor.size();
+        let mp = monitor.position();
+        let wa = monitor.work_area();
+        let (x, y, w, h) = overlay_rect(
+            (mp.x, mp.y),
+            (ms.width, ms.height),
+            (wa.position.x, wa.position.y),
+            (wa.size.width, wa.size.height),
+            parse_anchor(&cfg.bar_anchor),
+            parse_bounds(&cfg.bar_bounds),
+            cfg.bar_offset_px,
+        );
+        let _ = win.set_size(tauri::PhysicalSize { width: w, height: h });
+        let _ = win.set_position(tauri::PhysicalPosition { x, y });
     }
     let _ = win.show();
 }
@@ -341,5 +390,36 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].id, "id1");
         assert_eq!(out[0].name, "Clean Name");
+    }
+
+    #[test]
+    fn overlay_rect_top_work_area_pins_to_work_top() {
+        // Monitor 1920x1080 at origin; taskbar 40px tall at the bottom → work area 1920x1040.
+        let (x, y, w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Top, Bounds::WorkArea, 50);
+        assert_eq!((x, y, w), (0, 0, 1920)); // pinned to work-area top
+        assert_eq!(h, 50 + 140);             // offset + BAND
+    }
+
+    #[test]
+    fn overlay_rect_bottom_work_area_clears_taskbar() {
+        // Bottom anchor in the work area: window's bottom aligns to the work-area
+        // bottom (1040), NOT the monitor bottom (1080) — so it sits above the taskbar.
+        let (_x, y, _w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Bottom, Bounds::WorkArea, 16);
+        assert_eq!(h, 16 + 140);
+        assert_eq!(y, 1040 - (16 + 140) as i32); // bottom edge == 1040 (work-area bottom)
+    }
+
+    #[test]
+    fn overlay_rect_bottom_full_monitor_uses_screen_edge() {
+        let (_x, y, _w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Bottom, Bounds::FullMonitor, 16);
+        assert_eq!(y, 1080 - h as i32); // bottom edge == 1080 (monitor bottom)
+    }
+
+    #[test]
+    fn parse_anchor_and_bounds_fall_back_to_defaults() {
+        assert_eq!(parse_anchor("bottom"), Anchor::Bottom);
+        assert_eq!(parse_anchor("nonsense"), Anchor::Top);
+        assert_eq!(parse_bounds("full-monitor"), Bounds::FullMonitor);
+        assert_eq!(parse_bounds("nonsense"), Bounds::WorkArea);
     }
 }

@@ -2,7 +2,7 @@
 html, body { margin: 0; background: transparent; overflow: hidden; }
 
 #bar {
-  position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: var(--bar-offset, 50px); left: 50%; transform: translateX(-50%);
   height: 68px; border-radius: var(--bar-radius, 16px); overflow: hidden;
   background: var(--bar-bg, rgba(17,21,28,.72));
   border: 1px solid var(--bar-border, rgba(255,255,255,.16));
@@ -10,6 +10,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
   box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08);
   font-family: "Segoe UI", system-ui, sans-serif;
 }
+body.anchor-bottom #bar { top: auto; bottom: var(--bar-offset, 50px); }
 
 /* Each segment is absolutely positioned and slides via a transform transition,
    so launched apps animate left into the completed cluster. Width is set per
@@ -55,7 +56,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 #bar.fading { opacity: 0; transition: opacity .6s ease; }
 
 #chip {
-  position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: var(--bar-offset, 50px); left: 50%; transform: translateX(-50%);
   display: none; align-items: center; gap: 8px; height: 40px; padding: 0 18px;
   border-radius: 20px; color: var(--done-text, #06301f);
   background: linear-gradient(180deg, var(--fill-start, #4ef0b0), var(--fill-end, #18c98b));
@@ -63,6 +64,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
   font: 700 14px "Segoe UI", system-ui, sans-serif; cursor: pointer;
 }
 #chip.show { display: inline-flex; animation: chipin .4s ease; }
+body.anchor-bottom #chip { top: auto; bottom: var(--bar-offset, 50px); }
 #chip.fading { opacity: 0; transition: opacity .5s ease; }
 @keyframes chipin { from { transform: translate(-50%,-8px); opacity: 0; } to { transform: translate(-50%,0); opacity: 1; } }
 

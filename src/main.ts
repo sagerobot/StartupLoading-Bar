@@ -7,6 +7,14 @@ import { applyTheme } from "./themes/params";
 import { demoApps, runPreview, CANNED_APPS } from "./demo/preview";
 import { paintRepresentative } from "./demo/live";
 
+/** Apply the bar's in-window vertical placement (anchor + offset) from config.
+ *  The Rust side positions the WINDOW to the right monitor edge; this positions
+ *  the BAR within that window. */
+function applyPlacement(cfg: Config) {
+  document.documentElement.style.setProperty("--bar-offset", `${cfg.bar_offset_px}px`);
+  document.body.classList.toggle("anchor-bottom", cfg.bar_anchor === "bottom");
+}
+
 type MonitorEvent =
   | { kind: "app-launched"; id: string }
   | { kind: "progress"; done: number; total: number }
@@ -71,6 +79,7 @@ async function main() {
   ]);
   lingerSecs = cfg.confirmation_linger_secs;
   applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
+  applyPlacement(cfg);
 
   renderer.setApps(apps);
   appsReady = true;
@@ -92,6 +101,7 @@ async function runLive(renderer: BarRenderer) {
   ]);
   const apps = real.length >= 3 ? real : CANNED_APPS;
   applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
+  applyPlacement(cfg);
   paintRepresentative(renderer, apps);
 
   invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })
@@ -112,6 +122,7 @@ async function runDemo(renderer: BarRenderer) {
     invoke<Config>("get_config"),
   ]);
   applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
+  applyPlacement(cfg);
 
   const apps = demoApps(real);
   renderer.setApps(apps);
