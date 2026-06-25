@@ -69,3 +69,11 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .cust-control input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--cc-border); border-radius: 6px; background: none; cursor: pointer; }
 .cust-control input[type="range"] { width: 130px; }
 .cust-out { color: var(--cc-text); font-size: 12px; min-width: 38px; }
+.sm-override { display: flex; align-items: center; gap: 8px; color: var(--cc-muted); font-size: 13px; margin: 4px 0 12px; }
+.sm-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.sm-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--cc-border); border-radius: 8px; }
+.sm-row.sm-hidden { opacity: 0.55; }
+.sm-name { flex: 1 1 auto; min-width: 0; background: #232b37; color: var(--cc-text); border: 1px solid var(--cc-border); border-radius: 6px; padding: 6px 8px; font: 600 13px "Segoe UI", system-ui, sans-serif; }
+.sm-meta { flex: 0 0 auto; color: var(--cc-muted); font-size: 12px; }
+.sm-hide { flex: 0 0 auto; }
+.sm-row input[type="checkbox"]:disabled { opacity: 0.5; }
