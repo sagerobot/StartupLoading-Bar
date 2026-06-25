@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
+use winreg::enums::HKEY_CURRENT_USER;
 
 use crate::config::Config;
 use crate::detector::types::{ManagedEntry, StartupSource};
@@ -147,6 +148,58 @@ pub fn list_startup_entries() -> Vec<StartupEntry> {
         });
     }
     merge_by_id(raws, &cfg)
+}
+
+/// The HKCU StartupApproved subkey for a user-scope entry's source. None for
+/// sources we don't toggle (admin/scheduled — guarded out before this is used).
+fn sa_subkey(source: &StartupSource) -> Option<&'static str> {
+    match source {
+        StartupSource::RegistryRun { hive, wow64 } if hive == "HKCU" => {
+            Some(if *wow64 { crate::detector::registry::SA_RUN32_PUB } else { crate::detector::registry::SA_RUN_PUB })
+        }
+        StartupSource::StartupFolder { common: false } => {
+            Some(crate::detector::registry::SA_STARTUP_FOLDER)
+        }
+        _ => None,
+    }
+}
+
+/// Enable/disable an autostart entry by id. Re-enumerates (never trusts the
+/// client), applies the guard per matching user-scope entry, and writes the
+/// StartupApproved flag. `force` lifts the protected lock only.
+#[tauri::command]
+pub fn set_startup_enabled(id: String, on: bool, force: bool) -> Result<(), String> {
+    let mut raws = crate::detector::registry::read_run_entries();
+    raws.extend(crate::detector::folders::read_startup_folder_entries());
+    let matching: Vec<ManagedEntry> = raws.into_iter().filter(|r| r.id == id).collect();
+    if matching.is_empty() {
+        return Err(format!("no toggleable entry for id: {id}"));
+    }
+
+    let mut wrote = false;
+    let mut last_refusal: Option<String> = None;
+    for r in &matching {
+        let protected = is_protected(&r.detected_name, &r.exe_path);
+        let class = toggle_class(&r.source, protected);
+        match decide_toggle(class, force) {
+            Ok(()) => {
+                let (subkey, key) = match (sa_subkey(&r.source), r.entry_key.as_deref()) {
+                    (Some(sk), Some(k)) => (sk, k),
+                    _ => continue, // not a writable user-scope entry
+                };
+                write_startup_approved(HKEY_CURRENT_USER, subkey, key, on)
+                    .map_err(|e| e.to_string())?;
+                wrote = true;
+            }
+            Err(e) => last_refusal = Some(e),
+        }
+    }
+
+    if wrote {
+        Ok(())
+    } else {
+        Err(last_refusal.unwrap_or_else(|| "nothing toggleable for this entry".into()))
+    }
 }
 
 #[cfg(test)]
