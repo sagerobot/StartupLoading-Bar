@@ -2,7 +2,7 @@
 //! StartupApproved enable/disable write. User-scope (HKCU) only; anti-cheat and
 //! admin entries are classified locked.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use winreg::enums::HKEY_CURRENT_USER;
@@ -100,10 +100,21 @@ fn source_label(s: &StartupSource) -> String {
 }
 
 /// Merge raw entries into one row per id. enabled = any underlying entry enabled;
-/// class = the most actionable across this id's entries (user > protected > admin).
+/// class = the most actionable across this id's entries (user > protected > admin),
+/// BUT if any source for the id is "admin"-class the whole row is locked to "admin".
+///
+/// Locking rule: toggling only the user-scope copy (HKCU Run / user StartupFolder)
+/// would not stop an app that ALSO launches from an admin/system source (HKLM Run,
+/// common StartupFolder, or a scheduled task). Showing a clickable toggle would be
+/// deceptive — the checkbox would bounce back ON on the next read. Lock the row so
+/// the UI honestly reflects that the entry requires elevated action to disable.
+/// Rename/hide are not gated by class, so they still work on locked rows.
 pub(crate) fn merge_by_id(raws: Vec<ManagedEntry>, cfg: &Config) -> Vec<StartupEntry> {
     let mut order: Vec<String> = Vec::new();
     let mut by_id: HashMap<String, StartupEntry> = HashMap::new();
+    // Track which ids have at least one non-toggleable (admin/system/scheduled) source.
+    // These must be locked regardless of what other, toggleable sources also exist.
+    let mut has_admin_source: HashSet<String> = HashSet::new();
     for r in raws {
         let protected = is_protected(&r.detected_name, &r.exe_path);
         let class = toggle_class(&r.source, protected);
@@ -121,10 +132,23 @@ pub(crate) fn merge_by_id(raws: Vec<ManagedEntry>, cfg: &Config) -> Vec<StartupE
             }
         });
         row.enabled |= r.enabled;
-        // Most actionable class wins.
-        let rank = |c: &str| match c { "user" => 2, "protected" => 1, _ => 0 };
-        if rank(class) > rank(&row.toggle_class) {
-            row.toggle_class = class.to_string();
+        if class == "admin" {
+            // This source can't be toggled by user-scope writes; flag the id as locked.
+            has_admin_source.insert(r.id.clone());
+        } else {
+            // Only non-admin sources participate in the most-actionable rank-up.
+            let rank = |c: &str| match c { "user" => 2, "protected" => 1, _ => 0 };
+            if rank(class) > rank(&row.toggle_class) {
+                row.toggle_class = class.to_string();
+            }
+        }
+    }
+    // Force every id that has ANY admin-class source back to "admin" (locked).
+    // A row with mixed sources is still only as controllable as its least-controllable
+    // source: disabling HKCU Run does nothing if HKLM Run still fires the app.
+    for id in &has_admin_source {
+        if let Some(row) = by_id.get_mut(id) {
+            row.toggle_class = "admin".to_string();
         }
     }
     order.into_iter().filter_map(|id| by_id.remove(&id)).collect()
@@ -273,14 +297,33 @@ mod tests {
     }
 
     #[test]
-    fn merge_dedups_and_picks_user_class() {
+    fn merge_locks_when_app_also_launches_from_admin_source() {
+        // An app present in BOTH HKLM Run (admin, not user-toggleable) AND HKCU Run
+        // (user, toggleable) must be LOCKED to "admin". Disabling only the HKCU copy
+        // would not stop the app — HKLM still fires it — so the toggle would visually
+        // bounce back ON. The row must be locked to reflect the honest state.
         let raws = vec![
             ManagedEntry { id: "id1".into(), detected_name: "App".into(), exe_path: r"c:\a\app.exe".into(), source: StartupSource::RegistryRun { hive: "HKLM".into(), wow64: false }, entry_key: Some("App".into()), enabled: false },
             ManagedEntry { id: "id1".into(), detected_name: "App".into(), exe_path: r"c:\a\app.exe".into(), source: StartupSource::RegistryRun { hive: "HKCU".into(), wow64: false }, entry_key: Some("App".into()), enabled: true },
         ];
         let rows = merge_by_id(raws, &Config::default());
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].toggle_class, "user"); // HKCU beats HKLM
+        assert_eq!(rows[0].toggle_class, "admin"); // locked: admin source present
+        assert!(rows[0].enabled); // any-enabled still applies
+    }
+
+    #[test]
+    fn merge_keeps_user_class_when_all_sources_toggleable() {
+        // An app present in multiple user-scope sources (HKCU Run + user StartupFolder)
+        // must remain toggleable ("user") because both sources can be written by the
+        // user-scope StartupApproved mechanism. No locking should occur.
+        let raws = vec![
+            ManagedEntry { id: "id2".into(), detected_name: "App2".into(), exe_path: r"c:\b\app2.exe".into(), source: StartupSource::RegistryRun { hive: "HKCU".into(), wow64: false }, entry_key: Some("App2".into()), enabled: false },
+            ManagedEntry { id: "id2".into(), detected_name: "App2".into(), exe_path: r"c:\b\app2.exe".into(), source: StartupSource::StartupFolder { common: false }, entry_key: None, enabled: true },
+        ];
+        let rows = merge_by_id(raws, &Config::default());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].toggle_class, "user"); // all sources toggleable, no lock
         assert!(rows[0].enabled); // any-enabled
     }
 }
