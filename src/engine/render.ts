@@ -96,7 +96,7 @@ export class BarRenderer {
     if (!chip) {
       chip = document.createElement("div");
       chip.id = "chip";
-      document.body.appendChild(chip);
+      (this.bar.parentElement ?? document.body).appendChild(chip);
     }
     chip.textContent = `✓ Ready (took ${Math.round(elapsedSecs)}s)`;
     return chip;
