@@ -13,8 +13,9 @@ body {
   background: var(--cc-bg);
   color: var(--cc-text);
   font-family: "Segoe UI", system-ui, sans-serif;
+  overflow: hidden; /* the content pane (#content) is the only scroll container */
 }
-#app { display: flex; min-height: 100vh; padding-top: 40px; position: relative; }
+#app { display: flex; height: 100vh; padding-top: 40px; }
 #titlebar {
   position: fixed; top: 0; left: 0; right: 0; height: 40px; z-index: 90;
   display: flex; align-items: center; -webkit-user-select: none; user-select: none;
@@ -26,7 +27,7 @@ body {
   background: transparent; border: none; border-radius: 0; padding: 0; cursor: pointer;
   color: var(--cc-muted); transition: background 0.12s, color 0.12s;
 }
-.winbtn:hover { background: rgba(255,255,255,0.08); color: var(--cc-text); }
+.winbtn:hover { background: var(--cc-surface); color: var(--cc-text); }
 .winbtn-close:hover { background: #e11d48; color: #fff; }
 .winbtn svg { stroke: currentColor; stroke-width: 1.2; fill: none; }
 .winbtn .ic-restore { display: none; }
@@ -79,7 +80,7 @@ button:hover { background: #2b3543; border-color: var(--cc-accent); }
 button.active { background: var(--cc-accent); border-color: transparent; color: #06231a; }
 button.active:hover { background: #15b87e; border-color: transparent; }
 .ob-overlay {
-  position: fixed; inset: 0; display: none;
+  position: fixed; inset: 0; display: none; z-index: 200; /* above titlebar/winctrls/grips */
   align-items: center; justify-content: center;
   background: rgba(0, 0, 0, 0.55);
 }
@@ -106,7 +107,7 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .cust-control input[type="range"] { width: 130px; }
 .cust-out { color: var(--cc-text); font-size: 12px; min-width: 38px; }
 .sm-override { display: flex; align-items: center; gap: 8px; color: var(--cc-muted); font-size: 13px; margin: 4px 0 12px; }
-.sm-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.sm-list { display: flex; flex-direction: column; gap: 6px; }
 .sm-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--cc-border); border-radius: 9px; }
 .sm-row.sm-hidden { opacity: 0.55; }
 .sm-name { flex: 1 1 auto; min-width: 0; background: #232b37; color: var(--cc-text); border: 1px solid var(--cc-border); border-radius: 9px; padding: 6px 8px; font: 600 13px "Segoe UI", system-ui, sans-serif; }
