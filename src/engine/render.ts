@@ -10,6 +10,7 @@ export interface Config {
   confirmation_linger_secs: number;
   run_at_login: boolean;
   compression_mode: string;
+  theme_overrides: Record<string, Record<string, string>>;
 }
 
 interface SegNode { el: HTMLElement; img: HTMLImageElement; }

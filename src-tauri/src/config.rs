@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,9 @@ pub struct Config {
     pub post_boot: String,
     /// Dashboard X-button behavior: "minimize" to tray or "exit" the app.
     pub close_action: String,
+    /// Per-theme parameter overrides: themeId -> { paramKey -> value }. Empty by
+    /// default; written by the Control Center's Customize panel.
+    pub theme_overrides: HashMap<String, HashMap<String, String>>,
 }
 
 impl Default for Config {
@@ -29,6 +33,7 @@ impl Default for Config {
             onboarded: false,
             post_boot: "show".to_string(),
             close_action: "minimize".to_string(),
+            theme_overrides: HashMap::new(),
         }
     }
 }
@@ -105,5 +110,23 @@ mod tests {
         assert!(!back.onboarded);
         assert_eq!(back.post_boot, "show");
         assert_eq!(back.close_action, "minimize");
+    }
+
+    #[test]
+    fn round_trips_theme_overrides() {
+        let mut c = Config::default();
+        let mut glass = HashMap::new();
+        glass.insert("fill-start".to_string(), "#ff2bd6".to_string());
+        c.theme_overrides.insert("glass".to_string(), glass);
+        let s = toml::to_string(&c).unwrap();
+        let back: Config = toml::from_str(&s).unwrap();
+        assert_eq!(back, c);
+    }
+
+    #[test]
+    fn old_config_loads_with_empty_overrides() {
+        // A config written before theme_overrides existed must still load.
+        let back: Config = toml::from_str("theme = \"glass\"").unwrap();
+        assert!(back.theme_overrides.is_empty());
     }
 }

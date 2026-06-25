@@ -7,6 +7,10 @@ export interface ThemeParam {
   type: "color" | "length" | "number"; // advisory in 2A; no behavior yet
   cssVar: string; // CSS custom property this writes, e.g. "--bar-bg"
   default: string; // default value as a literal CSS value
+  min?: number; // length/number controls
+  max?: number;
+  step?: number;
+  unit?: string; // appended to a length value, e.g. "px"
 }
 
 /** A theme = identity + its customizable params. For 2A (skins) the params

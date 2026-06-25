@@ -4,7 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BarRenderer, AppView, Config } from "./engine/render";
 import { applyTheme } from "./themes/params";
-import { demoApps, runPreview } from "./demo/preview";
+import { demoApps, runPreview, CANNED_APPS } from "./demo/preview";
+import { paintRepresentative } from "./demo/live";
 
 type MonitorEvent =
   | { kind: "app-launched"; id: string }
@@ -20,6 +21,14 @@ async function main() {
   // close our own window at the end (never finish_overlay → resident handoff).
   if (new URLSearchParams(location.search).has("demo")) {
     await runDemo(renderer);
+    return;
+  }
+
+  // Live customization preview: the Customize panel opened this overlay with
+  // ?preview=live. Paint a representative static bar and apply theme params
+  // streamed from the panel. Never self-closes (the panel closes it).
+  if (new URLSearchParams(location.search).get("preview") === "live") {
+    await runLive(renderer);
     return;
   }
 
@@ -61,7 +70,7 @@ async function main() {
     invoke<Config>("get_config"),
   ]);
   lingerSecs = cfg.confirmation_linger_secs;
-  applyTheme(cfg.theme);
+  applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
 
   renderer.setApps(apps);
   appsReady = true;
@@ -74,6 +83,26 @@ async function main() {
     .catch((e) => console.error("[overlay] icon load failed:", e));
 }
 
+/** Live preview mode: paint a representative bar in the saved theme, then apply
+ *  param overrides streamed from the Customize panel via `preview-params`. */
+async function runLive(renderer: BarRenderer) {
+  const [real, cfg] = await Promise.all([
+    invoke<AppView[]>("get_startup_apps").catch(() => [] as AppView[]),
+    invoke<Config>("get_config"),
+  ]);
+  const apps = real.length >= 3 ? real : CANNED_APPS;
+  applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
+  paintRepresentative(renderer, apps);
+
+  invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })
+    .then((icons) => renderer.applyIcons(icons))
+    .catch((e) => console.error("[live] icon load failed:", e));
+
+  listen<{ theme: string; overrides: Record<string, string> }>("preview-params", (e) => {
+    applyTheme(e.payload.theme, e.payload.overrides);
+  }).catch((e) => console.error("[live] listen failed:", e));
+}
+
 /** Demo mode: load the real apps + theme, paint, and play a simulated startup
  *  cycle, then close this preview window. Falls back to a canned app set when
  *  no startup apps are detected. */
@@ -82,7 +111,7 @@ async function runDemo(renderer: BarRenderer) {
     invoke<AppView[]>("get_startup_apps").catch(() => [] as AppView[]),
     invoke<Config>("get_config"),
   ]);
-  applyTheme(cfg.theme);
+  applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
 
   const apps = demoApps(real);
   renderer.setApps(apps);

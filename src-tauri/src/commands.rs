@@ -78,6 +78,23 @@ pub fn set_theme(theme: String) -> Result<(), String> {
     cfg.save().map_err(|e| e.to_string())
 }
 
+/// Persist per-theme parameter overrides for one theme (replacing that theme's
+/// map; an empty map clears its customizations). Values are stored verbatim —
+/// the renderer ignores anything that isn't valid CSS.
+#[tauri::command]
+pub fn set_theme_overrides(
+    theme: String,
+    overrides: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let mut cfg = Config::load();
+    if overrides.is_empty() {
+        cfg.theme_overrides.remove(&theme);
+    } else {
+        cfg.theme_overrides.insert(theme, overrides);
+    }
+    cfg.save().map_err(|e| e.to_string())
+}
+
 /// Map a known settings key to (program, args). Pure + unit-tested.
 fn system_target_argv(key: &str) -> Option<(&'static str, &'static [&'static str])> {
     match key {
@@ -119,29 +136,11 @@ pub fn position_and_show_overlay(win: &tauri::WebviewWindow) {
     let _ = win.show();
 }
 
-/// Recreate the overlay window in DEMO mode so the Control Center can preview
-/// the loading bar's look. Builds off the main thread (WebView2 `build()`
-/// deadlocks on the main thread) and reuses the "overlay" label with a `?demo=1`
-/// flag so `main.ts` plays a simulated cycle instead of waiting on the monitor.
-/// If a preview is already on screen, it restarts the cycle in place.
-#[tauri::command]
-pub fn preview_overlay(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
-        use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-
-        if let Some(win) = app.get_webview_window("overlay") {
-            // Already showing (mid-demo): restart the cycle without rebuilding
-            // the window (avoids a same-label destroy/build race).
-            let _ = win.show();
-            let _ = win.eval("window.location.reload()");
-            return;
-        }
-
-        let built = WebviewWindowBuilder::new(
-            &app,
-            "overlay",
-            WebviewUrl::App("index.html?demo=1".into()),
-        )
+/// Build the overlay window (label "overlay") at `url` with the standard
+/// transparent/click-through-ready properties. Caller positions+shows it.
+fn build_overlay_window(app: &tauri::AppHandle, url: &str) -> tauri::Result<tauri::WebviewWindow> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
         .transparent(true)
         .decorations(false)
         .always_on_top(true)
@@ -151,13 +150,61 @@ pub fn preview_overlay(app: tauri::AppHandle) {
         .focused(false)
         .visible(false)
         .inner_size(600.0, 120.0)
-        .build();
+        .build()
+}
 
-        match built {
+/// Recreate the overlay window in DEMO mode so the Control Center can preview
+/// the loading bar's look. Builds off the main thread (WebView2 `build()`
+/// deadlocks on the main thread) and reuses the "overlay" label with a `?demo=1`
+/// flag so `main.ts` plays a simulated cycle instead of waiting on the monitor.
+/// If a preview is already on screen, it restarts the cycle in place.
+#[tauri::command]
+pub fn preview_overlay(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        use tauri::Manager;
+
+        if let Some(win) = app.get_webview_window("overlay") {
+            // Already showing (mid-demo): restart the cycle without rebuilding
+            // the window (avoids a same-label destroy/build race).
+            let _ = win.show();
+            let _ = win.eval("window.location.reload()");
+            return;
+        }
+
+        match build_overlay_window(&app, "index.html?demo=1") {
             Ok(win) => position_and_show_overlay(&win),
             Err(e) => eprintln!("[control] preview_overlay build failed: {e}"),
         }
     });
+}
+
+/// Open (or switch) the overlay into LIVE customization-preview mode. Builds it
+/// off the main thread with ?preview=live; if an overlay already exists (e.g. a
+/// leftover demo preview, same label / different URL), navigates it to the live
+/// URL so it's guaranteed to be in live mode.
+#[tauri::command]
+pub fn open_live_preview(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        use tauri::Manager;
+        if let Some(win) = app.get_webview_window("overlay") {
+            let _ = win.show();
+            let _ = win.eval("window.location.href = 'index.html?preview=live'");
+            return;
+        }
+        match build_overlay_window(&app, "index.html?preview=live") {
+            Ok(win) => position_and_show_overlay(&win),
+            Err(e) => eprintln!("[control] open_live_preview build failed: {e}"),
+        }
+    });
+}
+
+/// Close the live-preview overlay if present.
+#[tauri::command]
+pub fn close_live_preview(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.close();
+    }
 }
 
 /// Called by the overlay frontend once the loading bar's completion sequence
