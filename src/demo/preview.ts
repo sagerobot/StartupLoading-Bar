@@ -3,9 +3,9 @@ import type { BarRenderer, AppView, Config } from "../engine/render";
 /** Milliseconds between each simulated app "launching". */
 const STEP_MS = 400;
 
-/** Shown when the machine has no detected startup apps, so the preview still
- *  demonstrates the look. Generic names, no icons. */
-const CANNED: AppView[] = [
+/** Shown when the machine has no detected startup apps (and reused by the live
+ *  customization preview to guarantee enough segments). Generic names, no icons. */
+export const CANNED_APPS: AppView[] = [
   { id: "demo-browser", name: "Browser", provisional: false },
   { id: "demo-chat", name: "Chat", provisional: false },
   { id: "demo-music", name: "Music", provisional: false },
@@ -14,7 +14,7 @@ const CANNED: AppView[] = [
 
 /** The real startup apps if any were detected, else the canned set. Pure. */
 export function demoApps(real: AppView[]): AppView[] {
-  return real.length > 0 ? real : CANNED;
+  return real.length > 0 ? real : CANNED_APPS;
 }
 
 /** Drive the renderer through a simulated startup cycle: each app ticks off
