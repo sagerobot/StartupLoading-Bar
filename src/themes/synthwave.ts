@@ -21,4 +21,12 @@ export const synthwave: ThemeManifest = {
     { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "1", min: 0, max: 1, step: 1 },
     { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(255,43,214,.7)" },
   ],
+  chrome: {
+    bg: "#1a1030",
+    surface: "#251745",
+    border: "rgba(255, 120, 243, 0.18)",
+    text: "#f4ebff",
+    muted: "#b0a0d0",
+    accent: "#ff4fd8",
+  },
 };

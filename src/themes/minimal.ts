@@ -19,4 +19,12 @@ export const minimal: ThemeManifest = {
     { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "0", min: 0, max: 1, step: 1 },
     { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(91,140,255,.5)" },
   ],
+  chrome: {
+    bg: "#16181b",
+    surface: "#202327",
+    border: "rgba(255, 255, 255, 0.09)",
+    text: "#e8eaed",
+    muted: "#9aa0a6",
+    accent: "#7fb0ff",
+  },
 };

@@ -18,4 +18,12 @@ export const glass: ThemeManifest = {
     { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "1", min: 0, max: 1, step: 1 },
     { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(78,240,176,.6)" },
   ],
+  chrome: {
+    bg: "#14181f",
+    surface: "#1c222c",
+    border: "rgba(255, 255, 255, 0.1)",
+    text: "#e6ebf2",
+    muted: "#9aa6b6",
+    accent: "#18c98b",
+  },
 };
