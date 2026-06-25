@@ -136,7 +136,11 @@ pub fn create_dashboard(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewW
         .title("Startup Loading Bar")
         .inner_size(900.0, 600.0)
         .resizable(true)
+        .decorations(false)
         .build()?;
+
+    #[cfg(windows)]
+    apply_rounded_corners(&win);
 
     let app_handle = app.clone();
     let win_for_event = win.clone();
@@ -266,6 +270,37 @@ fn ensure_shortcut() {
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
+}
+
+/// Restore Windows 11 rounded corners on the frameless dashboard. Best-effort:
+/// any failure just leaves square corners. Uses the raw HWND so we don't depend
+/// on the `windows` crate's type by name.
+#[cfg(windows)]
+fn apply_rounded_corners(win: &tauri::WebviewWindow) {
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+    if let Ok(hwnd) = win.hwnd() {
+        let pref: u32 = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as *mut core::ffi::c_void,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &pref as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut core::ffi::c_void,
+        attr: u32,
+        value: *const core::ffi::c_void,
+        size: u32,
+    ) -> i32;
 }
 
 #[cfg(test)]
