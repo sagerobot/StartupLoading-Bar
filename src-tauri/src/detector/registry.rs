@@ -13,6 +13,11 @@ use crate::detector::types::{ExpectedApp, StartupSource};
 const SA_RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const SA_RUN32: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32";
 
+pub(crate) const SA_RUN_PUB: &str = SA_RUN;
+pub(crate) const SA_RUN32_PUB: &str = SA_RUN32;
+pub(crate) const SA_STARTUP_FOLDER: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
+
 /// Read Run + RunOnce from HKCU and HKLM (including the WOW6432Node view).
 pub fn read_run_keys() -> Vec<ExpectedApp> {
     let mut out = Vec::new();
@@ -96,7 +101,7 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
 
 /// A StartupApproved REG_BINARY value marks the entry disabled in its first
 /// byte's low bit (even = enabled, odd = disabled). Empty/missing = enabled.
-fn startup_approved_disabled(bytes: &[u8]) -> bool {
+pub(crate) fn startup_approved_disabled(bytes: &[u8]) -> bool {
     bytes.first().map_or(false, |b| b & 1 == 1)
 }
 
@@ -130,7 +135,7 @@ fn resolve_squirrel_exe(launcher: &str, target: &str) -> Option<String> {
 
 /// Lowercased value names disabled under a StartupApproved subkey (empty if the
 /// subkey is absent — e.g. nothing has ever been toggled).
-fn read_disabled_names(root: isize, subkey: &str) -> HashSet<String> {
+pub(crate) fn read_disabled_names(root: isize, subkey: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     if let Ok(key) = RegKey::predef(root).open_subkey(subkey) {
         for (name, val) in key.enum_values().flatten() {

@@ -7,6 +7,7 @@ pub mod history;
 pub mod icons;
 pub mod launch;
 pub mod monitor;
+pub mod startup_manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
