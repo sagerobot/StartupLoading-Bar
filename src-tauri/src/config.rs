@@ -24,6 +24,12 @@ pub struct Config {
     pub name_overrides: HashMap<String, String>,
     /// Stable ids hidden from the loading bar (still start in Windows).
     pub hidden_apps: Vec<String>,
+    /// Loading-bar vertical anchor: "top" or "bottom" edge of the placement area.
+    pub bar_anchor: String,
+    /// Gap in physical px between the anchored edge and the bar.
+    pub bar_offset_px: u32,
+    /// Placement area: "work-area" (excludes the taskbar) or "full-monitor".
+    pub bar_bounds: String,
 }
 
 impl Default for Config {
@@ -40,6 +46,9 @@ impl Default for Config {
             theme_overrides: HashMap::new(),
             name_overrides: HashMap::new(),
             hidden_apps: Vec::new(),
+            bar_anchor: "top".to_string(),
+            bar_offset_px: 50,
+            bar_bounds: "work-area".to_string(),
         }
     }
 }
@@ -151,5 +160,29 @@ mod tests {
         let back: Config = toml::from_str("theme = \"glass\"").unwrap();
         assert!(back.name_overrides.is_empty());
         assert!(back.hidden_apps.is_empty());
+    }
+
+    #[test]
+    fn placement_defaults_are_sensible() {
+        let c = Config::default();
+        assert_eq!(c.bar_anchor, "top");
+        assert_eq!(c.bar_offset_px, 50);
+        assert_eq!(c.bar_bounds, "work-area");
+    }
+
+    #[test]
+    fn round_trips_placement_fields() {
+        let c = Config { bar_anchor: "bottom".into(), bar_offset_px: 24, bar_bounds: "full-monitor".into(), ..Config::default() };
+        let s = toml::to_string(&c).unwrap();
+        let back: Config = toml::from_str(&s).unwrap();
+        assert_eq!(back, c);
+    }
+
+    #[test]
+    fn old_config_loads_with_placement_defaults() {
+        let back: Config = toml::from_str("theme = \"glass\"").unwrap();
+        assert_eq!(back.bar_anchor, "top");
+        assert_eq!(back.bar_offset_px, 50);
+        assert_eq!(back.bar_bounds, "work-area");
     }
 }
