@@ -348,6 +348,53 @@ fn apply_overrides(
         .collect()
 }
 
+/// The behavior + placement subset the Control Center's Behavior panel writes.
+/// Deserialized from the frontend; every enum field is normalized on apply.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct BehaviorSettings {
+    pub enabled: bool,
+    pub run_at_login: bool,
+    pub confirmation_linger_secs: u64,
+    pub compression_mode: String,
+    pub post_boot: String,
+    pub close_action: String,
+    pub bar_anchor: String,
+    pub bar_offset_px: u32,
+    pub bar_bounds: String,
+}
+
+fn norm(value: &str, allowed: &[&str], default: &str) -> String {
+    if allowed.contains(&value) { value.to_string() } else { default.to_string() }
+}
+
+/// Overwrite only the behavior/placement fields of `cfg` from `s`, normalizing
+/// every enum string to a known value (unknown → default). Pure; theme,
+/// overrides, name/hidden, and onboarded are untouched.
+pub fn apply_behavior_settings(mut cfg: Config, s: BehaviorSettings) -> Config {
+    cfg.enabled = s.enabled;
+    cfg.run_at_login = s.run_at_login;
+    cfg.confirmation_linger_secs = s.confirmation_linger_secs;
+    cfg.compression_mode = norm(
+        &s.compression_mode,
+        &["current-keeps-name", "truncate-then-hide-all", "always-icon-only"],
+        "current-keeps-name",
+    );
+    cfg.post_boot = norm(&s.post_boot, &["show", "tray"], "show");
+    cfg.close_action = norm(&s.close_action, &["minimize", "exit"], "minimize");
+    cfg.bar_anchor = norm(&s.bar_anchor, &["top", "bottom"], "top");
+    cfg.bar_offset_px = s.bar_offset_px;
+    cfg.bar_bounds = norm(&s.bar_bounds, &["work-area", "full-monitor"], "work-area");
+    cfg
+}
+
+/// Persist the behavior + placement settings (load → apply → save). Leaves
+/// theme/customization/manager fields intact.
+#[tauri::command]
+pub fn set_behavior_settings(settings: BehaviorSettings) -> Result<(), String> {
+    let cfg = apply_behavior_settings(Config::load(), settings);
+    cfg.save().map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,5 +468,68 @@ mod tests {
         assert_eq!(parse_anchor("nonsense"), Anchor::Top);
         assert_eq!(parse_bounds("full-monitor"), Bounds::FullMonitor);
         assert_eq!(parse_bounds("nonsense"), Bounds::WorkArea);
+    }
+
+    #[test]
+    fn apply_behavior_settings_sets_fields_and_normalizes_enums() {
+        let cfg = Config::default();
+        let s = BehaviorSettings {
+            enabled: false,
+            run_at_login: false,
+            confirmation_linger_secs: 9,
+            compression_mode: "always-icon-only".into(),
+            post_boot: "tray".into(),
+            close_action: "exit".into(),
+            bar_anchor: "bottom".into(),
+            bar_offset_px: 24,
+            bar_bounds: "full-monitor".into(),
+        };
+        let out = apply_behavior_settings(cfg, s);
+        assert_eq!(out.enabled, false);
+        assert_eq!(out.confirmation_linger_secs, 9);
+        assert_eq!(out.compression_mode, "always-icon-only");
+        assert_eq!(out.post_boot, "tray");
+        assert_eq!(out.close_action, "exit");
+        assert_eq!(out.bar_anchor, "bottom");
+        assert_eq!(out.bar_offset_px, 24);
+        assert_eq!(out.bar_bounds, "full-monitor");
+    }
+
+    #[test]
+    fn apply_behavior_settings_rejects_unknown_enum_values() {
+        let s = BehaviorSettings {
+            enabled: true,
+            run_at_login: true,
+            confirmation_linger_secs: 5,
+            compression_mode: "bogus".into(),
+            post_boot: "bogus".into(),
+            close_action: "bogus".into(),
+            bar_anchor: "bogus".into(),
+            bar_offset_px: 50,
+            bar_bounds: "bogus".into(),
+        };
+        let out = apply_behavior_settings(Config::default(), s);
+        // Unknown enum strings fall back to defaults; the bar can never be wedged.
+        assert_eq!(out.compression_mode, "current-keeps-name");
+        assert_eq!(out.post_boot, "show");
+        assert_eq!(out.close_action, "minimize");
+        assert_eq!(out.bar_anchor, "top");
+        assert_eq!(out.bar_bounds, "work-area");
+    }
+
+    #[test]
+    fn apply_behavior_settings_preserves_unrelated_fields() {
+        let mut cfg = Config::default();
+        cfg.theme = "synthwave".into();
+        cfg.hidden_apps.push("c:\\a\\x.exe".into());
+        let s = BehaviorSettings {
+            enabled: true, run_at_login: true, confirmation_linger_secs: 5,
+            compression_mode: "current-keeps-name".into(), post_boot: "show".into(),
+            close_action: "minimize".into(), bar_anchor: "top".into(),
+            bar_offset_px: 50, bar_bounds: "work-area".into(),
+        };
+        let out = apply_behavior_settings(cfg, s);
+        assert_eq!(out.theme, "synthwave");
+        assert_eq!(out.hidden_apps, vec!["c:\\a\\x.exe".to_string()]);
     }
 }
