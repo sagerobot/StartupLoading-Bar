@@ -11,14 +11,14 @@ export const synthwave: ThemeManifest = {
   params: [
     { key: "bar-bg",          label: "Bar background", type: "color",  cssVar: "--bar-bg",          default: "rgba(26,11,46,.82)" },
     { key: "bar-border",      label: "Bar border",     type: "color",  cssVar: "--bar-border",      default: "rgba(255,43,214,.55)" },
-    { key: "bar-radius",      label: "Corner radius",  type: "length", cssVar: "--bar-radius",      default: "10px" },
-    { key: "bar-blur",        label: "Backdrop blur",  type: "length", cssVar: "--bar-blur",        default: "8px" },
+    { key: "bar-radius",      label: "Corner radius",  type: "length", cssVar: "--bar-radius",      default: "10px", min: 0, max: 24, step: 1, unit: "px" },
+    { key: "bar-blur",        label: "Backdrop blur",  type: "length", cssVar: "--bar-blur",        default: "8px", min: 0, max: 20, step: 1, unit: "px" },
     { key: "seg-text",        label: "Segment text",   type: "color",  cssVar: "--seg-text",        default: "#7df9ff" },
     { key: "fill-start",      label: "Fill start",     type: "color",  cssVar: "--fill-start",      default: "#ff2bd6" },
     { key: "fill-end",        label: "Fill end",       type: "color",  cssVar: "--fill-end",        default: "#00e6ff" },
     { key: "done-text",       label: "Done text",      type: "color",  cssVar: "--done-text",       default: "#14002b" },
     { key: "current-text",    label: "Current text",   type: "color",  cssVar: "--current-text",    default: "#ffffff" },
-    { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "1" },
+    { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "1", min: 0, max: 1, step: 1 },
     { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(255,43,214,.7)" },
   ],
 };

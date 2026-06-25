@@ -62,3 +62,10 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .ob-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 #ob-confirm { background: var(--cc-accent); border-color: transparent; color: #06231a; }
 #ob-confirm:hover { background: #15b87e; border-color: transparent; }
+.customize { margin-top: 12px; border-top: 1px solid var(--cc-border); padding-top: 12px; }
+.cust-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.cust-row > label { flex: 0 0 130px; color: var(--cc-muted); font-size: 13px; }
+.cust-control { display: inline-flex; align-items: center; gap: 8px; }
+.cust-control input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--cc-border); border-radius: 6px; background: none; cursor: pointer; }
+.cust-control input[type="range"] { width: 130px; }
+.cust-out { color: var(--cc-text); font-size: 12px; min-width: 38px; }

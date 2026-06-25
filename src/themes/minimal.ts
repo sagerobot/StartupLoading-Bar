@@ -9,14 +9,14 @@ export const minimal: ThemeManifest = {
   params: [
     { key: "bar-bg",          label: "Bar background", type: "color",  cssVar: "--bar-bg",          default: "#1c222c" },
     { key: "bar-border",      label: "Bar border",     type: "color",  cssVar: "--bar-border",      default: "rgba(255,255,255,.10)" },
-    { key: "bar-radius",      label: "Corner radius",  type: "length", cssVar: "--bar-radius",      default: "8px" },
-    { key: "bar-blur",        label: "Backdrop blur",  type: "length", cssVar: "--bar-blur",        default: "0px" },
+    { key: "bar-radius",      label: "Corner radius",  type: "length", cssVar: "--bar-radius",      default: "8px", min: 0, max: 24, step: 1, unit: "px" },
+    { key: "bar-blur",        label: "Backdrop blur",  type: "length", cssVar: "--bar-blur",        default: "0px", min: 0, max: 20, step: 1, unit: "px" },
     { key: "seg-text",        label: "Segment text",   type: "color",  cssVar: "--seg-text",        default: "#9aa6b6" },
     { key: "fill-start",      label: "Fill start",     type: "color",  cssVar: "--fill-start",      default: "#5b8cff" },
     { key: "fill-end",        label: "Fill end",       type: "color",  cssVar: "--fill-end",        default: "#3a6dff" },
     { key: "done-text",       label: "Done text",      type: "color",  cssVar: "--done-text",       default: "#ffffff" },
     { key: "current-text",    label: "Current text",   type: "color",  cssVar: "--current-text",    default: "#cfe0ff" },
-    { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "0" },
+    { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "0", min: 0, max: 1, step: 1 },
     { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(91,140,255,.5)" },
   ],
 };
