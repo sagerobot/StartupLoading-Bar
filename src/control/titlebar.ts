@@ -26,3 +26,25 @@ export function mountTitlebar(): void {
   void syncMaxState();
   void win.onResized(() => { void syncMaxState(); });
 }
+
+/** Eight invisible edge/corner grips that drive native resize on the frameless
+ *  window (decorations:false removes the OS resize borders). */
+export function mountResizeGrips(): void {
+  const win = getCurrentWindow();
+  const grips: Array<[string, "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest"]> = [
+    ["n", "North"], ["s", "South"], ["e", "East"], ["w", "West"],
+    ["ne", "NorthEast"], ["nw", "NorthWest"], ["se", "SouthEast"], ["sw", "SouthWest"],
+  ];
+  const layer = document.createElement("div");
+  layer.id = "resize-grips";
+  for (const [cls, dir] of grips) {
+    const g = document.createElement("div");
+    g.className = `grip grip-${cls}`;
+    g.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      void win.startResizeDragging(dir);
+    });
+    layer.appendChild(g);
+  }
+  document.body.appendChild(layer);
+}
