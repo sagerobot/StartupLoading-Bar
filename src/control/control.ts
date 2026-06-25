@@ -1,6 +1,6 @@
 import "./control.css";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen, emit } from "@tauri-apps/api/event";
 import { THEME_LIST } from "../themes/registry";
 import { getTheme } from "../themes/registry";
 import type { ThemeParam } from "../themes/types";
@@ -46,10 +46,20 @@ function renderThemeButtons() {
 function selectTheme(id: string) {
   activeTheme = id;
   renderThemeButtons();
-  // Persist first, then preview so the demo overlay reads the new theme.
-  invoke("set_theme", { theme: id })
-    .then(() => invoke("preview_overlay"))
-    .catch((e) => console.error("[control] set_theme/preview failed:", e));
+  invoke("set_theme", { theme: id }).catch((e) =>
+    console.error("[control] set_theme failed:", e)
+  );
+  if (!panel.hidden) {
+    // Customizing: retarget the live overlay to the new theme.
+    draft = { ...(savedOverrides[id] ?? {}) };
+    buildControls();
+    onParamChange();
+  } else {
+    // Not customizing: the original behavior — a one-shot demo preview.
+    invoke("preview_overlay").catch((e) =>
+      console.error("[control] preview_overlay failed:", e)
+    );
+  }
 }
 
 // Highlight the currently-saved theme on load; also capture saved overrides.
@@ -153,20 +163,32 @@ function controlFor(p: ThemeParam): HTMLElement {
   return wrap;
 }
 
-/** Hook the panel calls after each edit; Task 5 makes this stream to the live
- *  overlay. For now it only marks the draft dirty (no-op). */
+let emitTimer: number | undefined;
+/** Push the current draft to the live overlay (debounced ~60ms). */
 function onParamChange() {
-  /* live streaming added in Task 5 */
+  window.clearTimeout(emitTimer);
+  emitTimer = window.setTimeout(() => {
+    emit("preview-params", { theme: activeTheme, overrides: draft }).catch((e) =>
+      console.error("[control] preview-params emit failed:", e)
+    );
+  }, 60);
 }
 
 function openCustomize() {
   draft = { ...(savedOverrides[activeTheme] ?? {}) };
   buildControls();
   panel.hidden = false;
+  invoke("open_live_preview").catch((e) =>
+    console.error("[control] open_live_preview failed:", e)
+  );
+  onParamChange(); // push the current (saved) values once the overlay is up
 }
 
 function closeCustomize() {
   panel.hidden = true;
+  invoke("close_live_preview").catch((e) =>
+    console.error("[control] close_live_preview failed:", e)
+  );
 }
 
 document.getElementById("customize-toggle")!.addEventListener("click", () => {
