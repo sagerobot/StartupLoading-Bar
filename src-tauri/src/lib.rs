@@ -39,6 +39,8 @@ pub fn run() {
             commands::get_config,
             commands::set_theme,
             commands::set_theme_overrides,
+            commands::set_startup_name,
+            commands::set_startup_hidden,
             commands::open_system_target,
             commands::finish_overlay,
             commands::complete_onboarding,

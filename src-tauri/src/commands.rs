@@ -40,7 +40,7 @@ pub fn get_startup_apps(paths: tauri::State<AppPaths>) -> Vec<AppView> {
     let mut by_id: HashMap<String, crate::detector::types::ExpectedApp> =
         candidates.into_iter().map(|a| (a.id.clone(), a)).collect();
 
-    predicted
+    let apps: Vec<AppView> = predicted
         .into_iter()
         .filter_map(|id| {
             by_id.remove(&id).map(|a| AppView {
@@ -49,7 +49,10 @@ pub fn get_startup_apps(paths: tauri::State<AppPaths>) -> Vec<AppView> {
                 name: a.name,
             })
         })
-        .collect()
+        .collect();
+
+    let cfg = Config::load();
+    apply_overrides(apps, &cfg.name_overrides, &cfg.hidden_apps)
 }
 
 /// Icons for the requested ids (extracted in parallel). id -> PNG data URL.
@@ -255,6 +258,47 @@ pub fn complete_onboarding(app: tauri::AppHandle, post_boot: String, close_actio
     }
 }
 
+/// Set (or clear, when `name` is empty/whitespace) a per-app loading-bar label.
+#[tauri::command]
+pub fn set_startup_name(id: String, name: String) -> Result<(), String> {
+    let mut cfg = Config::load();
+    if name.trim().is_empty() {
+        cfg.name_overrides.remove(&id);
+    } else {
+        cfg.name_overrides.insert(id, name.trim().to_string());
+    }
+    cfg.save().map_err(|e| e.to_string())
+}
+
+/// Hide or show an app on the loading bar (it still starts in Windows).
+#[tauri::command]
+pub fn set_startup_hidden(id: String, hidden: bool) -> Result<(), String> {
+    let mut cfg = Config::load();
+    cfg.hidden_apps.retain(|x| x != &id);
+    if hidden {
+        cfg.hidden_apps.push(id);
+    }
+    cfg.save().map_err(|e| e.to_string())
+}
+
+/// Apply per-app loading-bar overrides: rename via `names`, drop entries whose
+/// id is in `hidden`. Pure. Order is preserved.
+fn apply_overrides(
+    apps: Vec<AppView>,
+    names: &HashMap<String, String>,
+    hidden: &[String],
+) -> Vec<AppView> {
+    apps.into_iter()
+        .filter(|a| !hidden.iter().any(|h| h == &a.id))
+        .map(|mut a| {
+            if let Some(n) = names.get(&a.id) {
+                a.name = n.clone();
+            }
+            a
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +326,20 @@ mod tests {
     #[test]
     fn unknown_target_is_none() {
         assert_eq!(system_target_argv("nope"), None);
+    }
+
+    #[test]
+    fn apply_overrides_renames_and_hides() {
+        let apps = vec![
+            AppView { id: "id1".into(), name: "Detected One".into(), provisional: false },
+            AppView { id: "id2".into(), name: "Two".into(), provisional: false },
+        ];
+        let mut names = HashMap::new();
+        names.insert("id1".to_string(), "Clean Name".to_string());
+        let hidden = vec!["id2".to_string()];
+        let out = apply_overrides(apps, &names, &hidden);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].id, "id1");
+        assert_eq!(out[0].name, "Clean Name");
     }
 }

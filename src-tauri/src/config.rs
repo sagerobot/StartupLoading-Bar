@@ -20,6 +20,10 @@ pub struct Config {
     /// Per-theme parameter overrides: themeId -> { paramKey -> value }. Empty by
     /// default; written by the Control Center's Customize panel.
     pub theme_overrides: HashMap<String, HashMap<String, String>>,
+    /// Per-app loading-bar label overrides: stableId -> custom name.
+    pub name_overrides: HashMap<String, String>,
+    /// Stable ids hidden from the loading bar (still start in Windows).
+    pub hidden_apps: Vec<String>,
 }
 
 impl Default for Config {
@@ -34,6 +38,8 @@ impl Default for Config {
             post_boot: "show".to_string(),
             close_action: "minimize".to_string(),
             theme_overrides: HashMap::new(),
+            name_overrides: HashMap::new(),
+            hidden_apps: Vec::new(),
         }
     }
 }
@@ -128,5 +134,22 @@ mod tests {
         // A config written before theme_overrides existed must still load.
         let back: Config = toml::from_str("theme = \"glass\"").unwrap();
         assert!(back.theme_overrides.is_empty());
+    }
+
+    #[test]
+    fn round_trips_name_and_hidden() {
+        let mut c = Config::default();
+        c.name_overrides.insert("c:\\a\\foo.exe".into(), "Foo".into());
+        c.hidden_apps.push("c:\\a\\bar.exe".into());
+        let s = toml::to_string(&c).unwrap();
+        let back: Config = toml::from_str(&s).unwrap();
+        assert_eq!(back, c);
+    }
+
+    #[test]
+    fn old_config_loads_with_empty_name_and_hidden() {
+        let back: Config = toml::from_str("theme = \"glass\"").unwrap();
+        assert!(back.name_overrides.is_empty());
+        assert!(back.hidden_apps.is_empty());
     }
 }
