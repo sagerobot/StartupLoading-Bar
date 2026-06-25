@@ -1,6 +1,7 @@
 import "./control.css";
 import { mountShell } from "./shell";
 import { mountOnboarding } from "./sections/onboarding";
+import { mountTitlebar } from "./titlebar";
 import * as appearance from "./sections/appearance";
 import * as startupLinks from "./sections/startup-links";
 import * as startupManager from "./sections/startup-manager";
@@ -14,3 +15,4 @@ mountShell([
 ]);
 
 mountOnboarding();
+mountTitlebar();

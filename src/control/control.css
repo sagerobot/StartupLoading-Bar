@@ -14,7 +14,24 @@ body {
   color: var(--cc-text);
   font-family: "Segoe UI", system-ui, sans-serif;
 }
-#app { display: flex; min-height: 100vh; }
+#app { display: flex; min-height: 100vh; padding-top: 40px; position: relative; }
+#titlebar {
+  position: fixed; top: 0; left: 0; right: 0; height: 40px; z-index: 90;
+  display: flex; align-items: center; -webkit-user-select: none; user-select: none;
+}
+#titlebar .brand { padding-left: 16px; font-size: 13px; font-weight: 700; color: var(--cc-text); pointer-events: none; }
+#winctrls { position: absolute; top: 0; right: 0; height: 40px; display: flex; z-index: 95; }
+.winbtn {
+  width: 46px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: none; border-radius: 0; padding: 0; cursor: pointer;
+  color: var(--cc-muted); transition: background 0.12s, color 0.12s;
+}
+.winbtn:hover { background: rgba(255,255,255,0.08); color: var(--cc-text); }
+.winbtn-close:hover { background: #e11d48; color: #fff; }
+.winbtn svg { stroke: currentColor; stroke-width: 1.2; fill: none; }
+.winbtn .ic-restore { display: none; }
+#win-max.is-max .ic-max { display: none; }
+#win-max.is-max .ic-restore { display: inline; }
 
 #sidebar {
   flex: 0 0 220px;
@@ -23,7 +40,6 @@ body {
   display: flex; flex-direction: column;
   padding: 16px 12px;
 }
-.brand { font-size: 14px; font-weight: 700; padding: 6px 10px 16px; color: var(--cc-text); }
 #nav-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
 .nav-foot { border-top: 1px solid var(--cc-border); padding-top: 8px; margin-top: 8px; }
 
