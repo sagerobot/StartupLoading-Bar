@@ -67,6 +67,8 @@ body.anchor-bottom #bar { top: auto; bottom: var(--bar-offset, 50px); }
 body.anchor-bottom #chip { top: auto; bottom: var(--bar-offset, 50px); }
 #chip.fading { opacity: 0; transition: opacity .5s ease; }
 @keyframes chipin { from { transform: translate(-50%,-8px); opacity: 0; } to { transform: translate(-50%,0); opacity: 1; } }
+@keyframes chipin-bottom { from { transform: translate(-50%, 8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+body.anchor-bottom #chip.show { animation-name: chipin-bottom; }
 
 /* New/unconfirmed apps: subtle dashed outline until learned. */
 .seg.provisional { outline: 1px dashed rgba(255,255,255,.25); outline-offset: -3px; }
