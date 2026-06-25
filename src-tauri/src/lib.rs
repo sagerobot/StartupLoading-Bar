@@ -62,8 +62,11 @@ pub fn run() {
 
             // Show the overlay window ASAP; positioning is shared with the
             // preview command (commands::position_and_show_overlay).
-            if let Some(win) = app.get_webview_window("overlay") {
-                crate::commands::position_and_show_overlay(&win);
+            let bar_enabled = crate::config::Config::load().enabled;
+            if bar_enabled {
+                if let Some(win) = app.get_webview_window("overlay") {
+                    crate::commands::position_and_show_overlay(&win);
+                }
             }
 
             // Off the main (WebView2/STA) thread: self-register for logon launch,
@@ -74,6 +77,12 @@ pub fn run() {
             std::thread::spawn(move || {
                 let cfg = crate::config::Config::load();
                 crate::launch::sync(cfg.run_at_login);
+
+                if !cfg.enabled {
+                    // Loading bar disabled: stay resident for the tray, but don't
+                    // enumerate apps, run the monitor, or record boot history.
+                    return;
+                }
 
                 let candidates = crate::detector::relevance::enumerate_candidates();
                 let ids: Vec<String> = candidates.iter().map(|a| a.id.clone()).collect();
