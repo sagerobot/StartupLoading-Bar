@@ -1,5 +1,6 @@
 import { computeLayout } from "./layout";
 import { renderOrder } from "./order";
+import { showName, type CompressionMode } from "./compression";
 
 export interface AppView { id: string; name: string; provisional: boolean; }
 
@@ -18,7 +19,7 @@ export interface Config {
   theme_overrides: Record<string, Record<string, string>>;
 }
 
-interface SegNode { el: HTMLElement; img: HTMLImageElement; }
+interface SegNode { el: HTMLElement; img: HTMLImageElement; nm: HTMLElement; }
 
 export class BarRenderer {
   private bar: HTMLElement;
@@ -29,8 +30,11 @@ export class BarRenderer {
   private nodes = new Map<string, SegNode>();
   private icons = new Map<string, string>();
   private segW = 0;
+  private compressionMode: CompressionMode = "current-keeps-name";
 
   constructor(bar: HTMLElement) { this.bar = bar; }
+
+  setCompressionMode(mode: string) { this.compressionMode = mode as CompressionMode; }
 
   setApps(apps: AppView[]) {
     this.apps = apps;
@@ -126,7 +130,7 @@ export class BarRenderer {
       nm.textContent = app.name;
       el.appendChild(nm);
       this.bar.appendChild(el);
-      this.nodes.set(app.id, { el, img });
+      this.nodes.set(app.id, { el, img, nm });
     }
   }
 
@@ -148,6 +152,8 @@ export class BarRenderer {
       node.el.className = `seg ${state}${app?.provisional ? " provisional" : ""}`;
       node.el.style.width = `${this.segW}px`;
       node.el.style.transform = `translateX(${idx * this.segW}px)`;
+      const isCurrent = state === "current";
+      node.nm.style.display = showName(this.compressionMode, this.segW, isCurrent) ? "" : "none";
     });
   }
 }

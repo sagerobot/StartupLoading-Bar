@@ -81,6 +81,7 @@ async function main() {
   applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
   applyPlacement(cfg);
 
+  renderer.setCompressionMode(cfg.compression_mode);
   renderer.setApps(apps);
   appsReady = true;
   for (const id of buffered) renderer.markLaunched(id);
@@ -102,6 +103,7 @@ async function runLive(renderer: BarRenderer) {
   const apps = real.length >= 3 ? real : CANNED_APPS;
   applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
   applyPlacement(cfg);
+  renderer.setCompressionMode(cfg.compression_mode);
   paintRepresentative(renderer, apps);
 
   invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })
@@ -125,6 +127,7 @@ async function runDemo(renderer: BarRenderer) {
   applyPlacement(cfg);
 
   const apps = demoApps(real);
+  renderer.setCompressionMode(cfg.compression_mode);
   renderer.setApps(apps);
 
   // Icons load after first paint (canned apps have none — the lookup just
