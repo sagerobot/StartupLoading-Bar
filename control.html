@@ -7,45 +7,21 @@
   </head>
   <body>
     <main id="app">
-      <h1>Startup Loading Bar</h1>
-      <section class="card">
-        <h2>Startup</h2>
-        <p class="muted">Manage what runs at startup. These open Windows' own settings for now.</p>
-        <div class="actions">
-          <button data-target="startup-apps">Startup Apps</button>
-          <button data-target="startup-folder">Startup Folder</button>
-          <button data-target="power">Power &amp; Sleep</button>
-          <button data-target="power-classic">Classic Power Options</button>
-        </div>
-      </section>
-      <section class="card">
-        <h2>Startup Manager</h2>
-        <p class="muted">Rename or hide entries on the loading bar, or enable/disable them in Windows.</p>
-        <label class="sm-override"><input type="checkbox" id="sm-allow-protected" /> Allow toggling protected (anti-cheat) entries</label>
-        <div id="sm-list" class="sm-list"></div>
-      </section>
-      <section class="card">
-        <h2>Appearance</h2>
-        <p class="muted">Pick a theme to apply and preview it. Your choice is also used at the next startup.</p>
-        <div class="actions theme-row">
-          <span class="row-label">Theme:</span>
-          <div id="theme-buttons" class="theme-buttons"></div>
-        </div>
-        <div class="actions">
-          <button id="preview-bar">Preview loading bar</button>
-        </div>
-        <div class="actions">
-          <button id="customize-toggle">Customize</button>
-        </div>
-        <div id="customize" class="customize" hidden>
-          <div id="customize-controls"></div>
-          <div class="actions">
-            <button id="cust-save">Save</button>
-            <button id="cust-reset">Reset to defaults</button>
-            <button id="cust-close">Close</button>
-          </div>
-        </div>
-      </section>
+      <nav id="sidebar">
+        <div class="brand">Startup Loading Bar</div>
+        <ul id="nav-list"></ul>
+        <div class="nav-foot"><button id="nav-about" class="nav-item">About</button></div>
+      </nav>
+      <div id="content">
+        <section class="panel" data-panel="appearance"></section>
+        <section class="panel" data-panel="startup"></section>
+        <section class="panel" data-panel="manager"></section>
+        <section class="panel" data-panel="behavior"></section>
+        <section class="panel" data-panel="about" hidden>
+          <h2>About</h2>
+          <p class="muted">Startup Loading Bar — a lightweight overlay that shows when your PC has finished starting up.</p>
+        </section>
+      </div>
       <div id="onboarding" class="ob-overlay" aria-hidden="true">
         <div class="ob-card" role="dialog" aria-modal="true" aria-labelledby="ob-title">
           <h2 id="ob-title">Before you go — how should this app behave?</h2>
