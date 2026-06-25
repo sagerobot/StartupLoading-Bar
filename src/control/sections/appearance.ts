@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { THEME_LIST } from "../../themes/registry";
 import { getTheme } from "../../themes/registry";
+import { applyChrome } from "../chrome";
 import type { ThemeParam } from "../../themes/types";
 import { parseColor, formatColor } from "../../themes/color";
 import type { Config } from "../../engine/render";
@@ -161,6 +162,7 @@ export function mount(_panel: HTMLElement) {
 
   function selectTheme(id: string) {
     activeTheme = id;
+    applyChrome(id);
     renderThemeButtons();
     const persisted = invoke("set_theme", { theme: id }).catch((e) =>
       console.error("[control] set_theme failed:", e)
@@ -184,6 +186,7 @@ export function mount(_panel: HTMLElement) {
     .then((cfg) => {
       activeTheme = cfg.theme;
       savedOverrides = cfg.theme_overrides ?? {};
+      applyChrome(cfg.theme);
       renderThemeButtons();
     })
     .catch(() => renderThemeButtons());
