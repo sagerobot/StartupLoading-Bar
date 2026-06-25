@@ -61,7 +61,7 @@ async function main() {
     invoke<Config>("get_config"),
   ]);
   lingerSecs = cfg.confirmation_linger_secs;
-  applyTheme(cfg.theme);
+  applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
 
   renderer.setApps(apps);
   appsReady = true;
@@ -82,7 +82,7 @@ async function runDemo(renderer: BarRenderer) {
     invoke<AppView[]>("get_startup_apps").catch(() => [] as AppView[]),
     invoke<Config>("get_config"),
   ]);
-  applyTheme(cfg.theme);
+  applyTheme(cfg.theme, cfg.theme_overrides?.[cfg.theme] ?? {});
 
   const apps = demoApps(real);
   renderer.setApps(apps);

@@ -38,6 +38,7 @@ pub fn run() {
             commands::get_icons,
             commands::get_config,
             commands::set_theme,
+            commands::set_theme_overrides,
             commands::open_system_target,
             commands::finish_overlay,
             commands::complete_onboarding,

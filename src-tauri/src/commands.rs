@@ -78,6 +78,23 @@ pub fn set_theme(theme: String) -> Result<(), String> {
     cfg.save().map_err(|e| e.to_string())
 }
 
+/// Persist per-theme parameter overrides for one theme (replacing that theme's
+/// map; an empty map clears its customizations). Values are stored verbatim —
+/// the renderer ignores anything that isn't valid CSS.
+#[tauri::command]
+pub fn set_theme_overrides(
+    theme: String,
+    overrides: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let mut cfg = Config::load();
+    if overrides.is_empty() {
+        cfg.theme_overrides.remove(&theme);
+    } else {
+        cfg.theme_overrides.insert(theme, overrides);
+    }
+    cfg.save().map_err(|e| e.to_string())
+}
+
 /// Map a known settings key to (program, args). Pure + unit-tested.
 fn system_target_argv(key: &str) -> Option<(&'static str, &'static [&'static str])> {
     match key {
