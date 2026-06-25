@@ -2,7 +2,12 @@
 //! StartupApproved enable/disable write. User-scope (HKCU) only; anti-cheat and
 //! admin entries are classified locked.
 
-use crate::detector::types::StartupSource;
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+use crate::config::Config;
+use crate::detector::types::{ManagedEntry, StartupSource};
 
 /// Anti-cheat / kernel-protected entries that must never be toggled without an
 /// explicit, deliberate override (case-insensitive substring match on name+path).
@@ -68,6 +73,80 @@ pub(crate) fn write_startup_approved(
         value_name,
         &RegValue { bytes: startup_approved_blob(on).to_vec(), vtype: REG_BINARY },
     )
+}
+
+/// One manager row (deduped by id; serialized to the Control Center).
+#[derive(Debug, Clone, Serialize)]
+pub struct StartupEntry {
+    pub id: String,
+    pub detected_name: String,
+    pub override_name: Option<String>,
+    pub exe_path: String,
+    pub source_label: String,
+    pub enabled: bool,
+    pub toggle_class: String,
+    pub hidden: bool,
+}
+
+fn source_label(s: &StartupSource) -> String {
+    match s {
+        StartupSource::RegistryRun { hive, .. } => format!("Run ({hive})"),
+        StartupSource::RegistryRunOnce { hive, .. } => format!("RunOnce ({hive})"),
+        StartupSource::StartupFolder { common: true } => "Startup folder (all users)".into(),
+        StartupSource::StartupFolder { common: false } => "Startup folder".into(),
+        StartupSource::ScheduledTaskLogon => "Scheduled task".into(),
+    }
+}
+
+/// Merge raw entries into one row per id. enabled = any underlying entry enabled;
+/// class = the most actionable across this id's entries (user > protected > admin).
+pub(crate) fn merge_by_id(raws: Vec<ManagedEntry>, cfg: &Config) -> Vec<StartupEntry> {
+    let mut order: Vec<String> = Vec::new();
+    let mut by_id: HashMap<String, StartupEntry> = HashMap::new();
+    for r in raws {
+        let protected = is_protected(&r.detected_name, &r.exe_path);
+        let class = toggle_class(&r.source, protected);
+        let row = by_id.entry(r.id.clone()).or_insert_with(|| {
+            order.push(r.id.clone());
+            StartupEntry {
+                id: r.id.clone(),
+                detected_name: r.detected_name.clone(),
+                override_name: cfg.name_overrides.get(&r.id).cloned(),
+                exe_path: r.exe_path.clone(),
+                source_label: source_label(&r.source),
+                enabled: false,
+                toggle_class: "admin".into(),
+                hidden: cfg.hidden_apps.iter().any(|h| h == &r.id),
+            }
+        });
+        row.enabled |= r.enabled;
+        // Most actionable class wins.
+        let rank = |c: &str| match c { "user" => 2, "protected" => 1, _ => 0 };
+        if rank(class) > rank(&row.toggle_class) {
+            row.toggle_class = class.to_string();
+        }
+    }
+    order.into_iter().filter_map(|id| by_id.remove(&id)).collect()
+}
+
+/// Gather all manageable autostart entries (Run + Startup folders + scheduled
+/// logon tasks), deduped by id, with overrides and toggle class applied.
+#[tauri::command]
+pub fn list_startup_entries() -> Vec<StartupEntry> {
+    let cfg = Config::load();
+    let mut raws = crate::detector::registry::read_run_entries();
+    raws.extend(crate::detector::folders::read_startup_folder_entries());
+    for app in crate::detector::scheduled::read_logon_scheduled_tasks() {
+        raws.push(ManagedEntry {
+            id: app.id,
+            detected_name: app.name,
+            exe_path: app.exe_path,
+            source: app.source,
+            entry_key: None,
+            enabled: true,
+        });
+    }
+    merge_by_id(raws, &cfg)
 }
 
 #[cfg(test)]
@@ -138,5 +217,17 @@ mod tests {
         let _ = RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved")
             .and_then(|k| k.delete_subkey_all(format!("__slb_test_{}", std::process::id())));
+    }
+
+    #[test]
+    fn merge_dedups_and_picks_user_class() {
+        let raws = vec![
+            ManagedEntry { id: "id1".into(), detected_name: "App".into(), exe_path: r"c:\a\app.exe".into(), source: StartupSource::RegistryRun { hive: "HKLM".into(), wow64: false }, entry_key: Some("App".into()), enabled: false },
+            ManagedEntry { id: "id1".into(), detected_name: "App".into(), exe_path: r"c:\a\app.exe".into(), source: StartupSource::RegistryRun { hive: "HKCU".into(), wow64: false }, entry_key: Some("App".into()), enabled: true },
+        ];
+        let rows = merge_by_id(raws, &Config::default());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].toggle_class, "user"); // HKCU beats HKLM
+        assert!(rows[0].enabled); // any-enabled
     }
 }

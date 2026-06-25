@@ -18,6 +18,18 @@ pub(crate) const SA_RUN32_PUB: &str = SA_RUN32;
 pub(crate) const SA_STARTUP_FOLDER: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
 
+/// Resolve a raw Run value's command string to a real exe path (env-expanded,
+/// Squirrel-resolved, validated as .exe). None if not a usable exe entry.
+pub(crate) fn resolve_run_value(raw: &str) -> Option<String> {
+    let expanded = expand_env(raw);
+    let exe = exe_from_command(&expanded)?;
+    let exe = match process_start_target(&expanded) {
+        Some(target) => resolve_squirrel_exe(&exe, &target).unwrap_or(exe),
+        None => exe,
+    };
+    if crate::detector::cmdline::path_is_exe(&exe) { Some(exe) } else { None }
+}
+
 /// Read Run + RunOnce from HKCU and HKLM (including the WOW6432Node view).
 pub fn read_run_keys() -> Vec<ExpectedApp> {
     let mut out = Vec::new();
@@ -93,6 +105,54 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
                 },
                 exe_path: exe,
                 source,
+            });
+        }
+    }
+    out
+}
+
+/// Run + Run32 (HKCU + HKLM) entries for the Startup Manager — INCLUDING disabled
+/// ones, each with its value name and live enabled state.
+pub fn read_run_entries() -> Vec<crate::detector::types::ManagedEntry> {
+    use crate::detector::types::ManagedEntry;
+    let sa_hkcu = read_disabled_names(HKEY_CURRENT_USER, SA_RUN);
+    let sa_hklm = read_disabled_names(HKEY_LOCAL_MACHINE, SA_RUN);
+    let sa_hklm32 = read_disabled_names(HKEY_LOCAL_MACHINE, SA_RUN32);
+
+    let targets: &[(isize, &str, &str, bool)] = &[
+        (HKEY_CURRENT_USER, "HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run", false),
+        (HKEY_LOCAL_MACHINE, "HKLM", r"Software\Microsoft\Windows\CurrentVersion\Run", false),
+        (HKEY_LOCAL_MACHINE, "HKLM", r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", true),
+    ];
+
+    let mut out = Vec::new();
+    for &(root, hive, subkey, wow64) in targets {
+        let key = match RegKey::predef(root).open_subkey(subkey) {
+            Ok(k) => k,
+            Err(_) => continue,
+        };
+        for (value_name, regval) in key.enum_values().flatten() {
+            let exe = match resolve_run_value(&regval.to_string()) {
+                Some(e) => e,
+                None => continue,
+            };
+            let disabled_set = match (root, wow64) {
+                (HKEY_LOCAL_MACHINE, false) => &sa_hklm,
+                (HKEY_LOCAL_MACHINE, true) => &sa_hklm32,
+                _ => &sa_hkcu,
+            };
+            let enabled = !disabled_set.contains(&value_name.to_ascii_lowercase());
+            out.push(ManagedEntry {
+                id: stable_id(&exe),
+                detected_name: if value_name.trim().is_empty() {
+                    display_name(&exe)
+                } else {
+                    value_name.trim().to_string()
+                },
+                exe_path: exe,
+                source: StartupSource::RegistryRun { hive: hive.to_string(), wow64 },
+                entry_key: Some(value_name),
+                enabled,
             });
         }
     }

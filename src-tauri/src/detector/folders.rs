@@ -58,6 +58,45 @@ fn resolve_lnk(path: &Path) -> Option<String> {
     link.relative_path().clone()
 }
 
+/// Startup-folder entries (user + common) for the manager, with enabled state
+/// from StartupApproved\StartupFolder (value name = the file name).
+pub fn read_startup_folder_entries() -> Vec<crate::detector::types::ManagedEntry> {
+    use crate::detector::types::ManagedEntry;
+    let disabled = crate::detector::registry::read_disabled_names(
+        winreg::enums::HKEY_CURRENT_USER,
+        crate::detector::registry::SA_STARTUP_FOLDER,
+    );
+    let mut out = Vec::new();
+    for (dir, common) in startup_dirs() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let file_name = match p.file_name().and_then(|s| s.to_str()) {
+                Some(n) => n.to_string(),
+                None => continue,
+            };
+            if let Some(exe) = resolve_entry(&p) {
+                if !crate::detector::cmdline::path_is_exe(&exe) {
+                    continue;
+                }
+                let enabled = !disabled.contains(&file_name.to_ascii_lowercase());
+                out.push(ManagedEntry {
+                    id: stable_id(&exe),
+                    detected_name: display_name(&exe),
+                    exe_path: exe,
+                    source: StartupSource::StartupFolder { common },
+                    entry_key: Some(file_name),
+                    enabled,
+                });
+            }
+        }
+    }
+    out
+}
+
 pub fn read_startup_folders() -> Vec<ExpectedApp> {
     let mut out = Vec::new();
     for (dir, common) in startup_dirs() {

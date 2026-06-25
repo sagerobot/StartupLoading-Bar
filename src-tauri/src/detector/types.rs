@@ -13,6 +13,20 @@ pub enum StartupSource {
     ScheduledTaskLogon,
 }
 
+/// A manageable autostart entry (richer than ExpectedApp): keeps the registry/
+/// folder key and live enable state the Startup Manager needs. Includes disabled
+/// entries (unlike the bar's enumeration).
+#[derive(Debug, Clone)]
+pub struct ManagedEntry {
+    pub id: String,
+    pub detected_name: String,
+    pub exe_path: String,
+    pub source: StartupSource,
+    /// Run value name / `.lnk` filename; None for scheduled tasks.
+    pub entry_key: Option<String>,
+    pub enabled: bool,
+}
+
 /// A program we expect to launch at login.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExpectedApp {

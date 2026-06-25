@@ -47,7 +47,8 @@ pub fn run() {
             commands::complete_onboarding,
             commands::preview_overlay,
             commands::open_live_preview,
-            commands::close_live_preview
+            commands::close_live_preview,
+            startup_manager::list_startup_entries
         ])
         .setup(|app| {
             use tauri::Manager;
