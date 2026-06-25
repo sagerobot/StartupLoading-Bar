@@ -46,7 +46,7 @@ function renderThemeButtons() {
 function selectTheme(id: string) {
   activeTheme = id;
   renderThemeButtons();
-  invoke("set_theme", { theme: id }).catch((e) =>
+  const persisted = invoke("set_theme", { theme: id }).catch((e) =>
     console.error("[control] set_theme failed:", e)
   );
   if (!panel.hidden) {
@@ -55,10 +55,11 @@ function selectTheme(id: string) {
     buildControls();
     onParamChange();
   } else {
-    // Not customizing: the original behavior — a one-shot demo preview.
-    invoke("preview_overlay").catch((e) =>
-      console.error("[control] preview_overlay failed:", e)
-    );
+    // Not customizing: persist first, THEN play a one-shot demo, so the demo
+    // overlay reads the new theme from config (avoids a set_theme/preview race).
+    persisted
+      .then(() => invoke("preview_overlay"))
+      .catch((e) => console.error("[control] preview_overlay failed:", e));
   }
 }
 
