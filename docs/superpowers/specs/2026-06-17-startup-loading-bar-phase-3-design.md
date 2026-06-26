@@ -124,3 +124,29 @@ Third-party theme code runs on the user's machine, so it must be contained:
 Someone authors a totally custom theme (say, a glowing radial loader) using the
 documented SDK, exports it to a file, sends it to a friend, who imports it safely
 in two clicks and sees it on next login. Themes are now an ecosystem.
+
+---
+
+## 10. On-ramp idea: Theme FX (captured 2026-06-25)
+
+A natural first step toward this phase's "themes own their own render" vision,
+surfaced while building the **Animated Themeable Fill**
+(`2026-06-25-animated-themeable-fill-design.md`). That feature renders the bar's
+bright **leading edge** through an isolated, swappable seam — the hook for richer
+per-theme effects later.
+
+**The vision:** each theme gives its leading edge (and eventually the whole fill)
+a bespoke, dramatic look — **electric zaps, lava / molten slag, purple arcane
+energy, dark shadows**, particle systems. Implemented behind a **theme effect API**
+that swaps the edge/fill renderer per theme.
+
+**Key constraints to design for when we build it:**
+- **Boot-vs-preview performance split:** rich/expensive effects in the Control
+  Center *preview* (runs later, idle machine); tasteful + cheap on the *real boot
+  bar* (runs during the logon storm — must stay lightweight). Graceful fallback.
+- **Mostly procedural, minimal art:** zaps = generated SVG/canvas paths; lava =
+  animated noise gradient + ember glow; arcane = particles + blur + drifting
+  runes; shadows = animated blur/darkening. At most a single small texture per
+  effect; aim for zero author-supplied art to start.
+- Reuses the Phase-3 manifest/capability machinery (declared effect + its
+  permissions/perf budget).
