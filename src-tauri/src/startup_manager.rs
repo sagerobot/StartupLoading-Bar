@@ -87,6 +87,12 @@ pub struct StartupEntry {
     pub enabled: bool,
     pub toggle_class: String,
     pub hidden: bool,
+    /// Averaged "seconds into boot" this app appeared; None if never measured.
+    pub avg_start_offset: Option<u32>,
+    /// Recent raw start offsets (oldest first) for the hover tooltip.
+    pub recent_start_offsets: Vec<u32>,
+    /// Averaged relative impact score; None if never measured.
+    pub avg_impact: Option<f64>,
 }
 
 fn source_label(s: &StartupSource) -> String {
@@ -129,6 +135,9 @@ pub(crate) fn merge_by_id(raws: Vec<ManagedEntry>, cfg: &Config) -> Vec<StartupE
                 enabled: false,
                 toggle_class: "admin".into(),
                 hidden: cfg.hidden_apps.iter().any(|h| h == &r.id),
+                avg_start_offset: None,
+                recent_start_offsets: Vec::new(),
+                avg_impact: None,
             }
         });
         row.enabled |= r.enabled;
@@ -154,6 +163,23 @@ pub(crate) fn merge_by_id(raws: Vec<ManagedEntry>, cfg: &Config) -> Vec<StartupE
     order.into_iter().filter_map(|id| by_id.remove(&id)).collect()
 }
 
+/// Fill a row's time/impact fields from boot history (looked up by id). A row
+/// with no history is cleared to empty so stale values never leak in.
+pub(crate) fn attach_history(row: &mut StartupEntry, hist: &crate::history::BootHistory) {
+    match hist.entries.get(&row.id) {
+        Some(e) => {
+            row.avg_start_offset = e.avg_start_offset();
+            row.recent_start_offsets = e.start_offsets.clone();
+            row.avg_impact = e.avg_impact();
+        }
+        None => {
+            row.avg_start_offset = None;
+            row.recent_start_offsets = Vec::new();
+            row.avg_impact = None;
+        }
+    }
+}
+
 /// Gather all manageable autostart entries (Run + Startup folders + scheduled
 /// logon tasks), deduped by id, with overrides and toggle class applied.
 #[tauri::command]
@@ -171,7 +197,12 @@ pub fn list_startup_entries() -> Vec<StartupEntry> {
             enabled: true,
         });
     }
-    merge_by_id(raws, &cfg)
+    let mut rows = merge_by_id(raws, &cfg);
+    let hist = crate::history::BootHistory::load();
+    for row in &mut rows {
+        attach_history(row, &hist);
+    }
+    rows
 }
 
 /// The HKCU StartupApproved subkey for a user-scope entry's source. None for
@@ -325,5 +356,35 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].toggle_class, "user"); // all sources toggleable, no lock
         assert!(rows[0].enabled); // any-enabled
+    }
+
+    #[test]
+    fn attach_history_fills_time_and_impact_by_id() {
+        let mut hist = crate::history::BootHistory::default();
+        let e = hist.entries.entry("id1".to_string()).or_default();
+        e.start_offsets = vec![40, 36, 38];
+        e.impact_scores = vec![10.0, 20.0];
+        let mut row = StartupEntry {
+            id: "id1".into(), detected_name: "App".into(), override_name: None,
+            exe_path: r"c:\a\app.exe".into(), source_label: "Run (HKCU)".into(),
+            enabled: true, toggle_class: "user".into(), hidden: false,
+            avg_start_offset: None, recent_start_offsets: vec![], avg_impact: None,
+        };
+        attach_history(&mut row, &hist);
+        assert_eq!(row.avg_start_offset, Some(38));
+        assert_eq!(row.recent_start_offsets, vec![40, 36, 38]);
+        assert_eq!(row.avg_impact, Some(15.0));
+
+        // An id with no history leaves the fields empty.
+        let mut row2 = StartupEntry {
+            id: "missing".into(), detected_name: "X".into(), override_name: None,
+            exe_path: r"c:\x.exe".into(), source_label: "Run (HKCU)".into(),
+            enabled: true, toggle_class: "user".into(), hidden: false,
+            avg_start_offset: Some(1), recent_start_offsets: vec![9], avg_impact: Some(1.0),
+        };
+        attach_history(&mut row2, &hist);
+        assert_eq!(row2.avg_start_offset, None);
+        assert_eq!(row2.recent_start_offsets, Vec::<u32>::new());
+        assert_eq!(row2.avg_impact, None);
     }
 }
