@@ -41,6 +41,7 @@ export class BarRenderer {
   private rafId = 0;
   private lastTs = 0;
   private previewRaf = 0; // scripted demo/preview sweep loop (separate from rafId)
+  private readyTimers: number[] = []; // showReady's fade/chip timers, so they're cancelable
   private reducedMotion =
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -61,6 +62,7 @@ export class BarRenderer {
     this.displayed = 0;
     this.target = 0;
     if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+    this.stopFillSweep(); // cancel any scripted sweep + in-flight completion timers
     this.relayout();
     this.buildNodes();   // ensureFill() runs here; writeFill() shows 0%
     this.paint();
@@ -85,6 +87,7 @@ export class BarRenderer {
   /** Completion sequence: sweep remaining apps into the cluster, pulse, fade the
    *  bar, then show the "Ready" chip which auto-dismisses after `lingerSecs`. */
   showReady(elapsedSecs: number, lingerSecs: number, onDismiss: () => void) {
+    this.clearReadyTimers(); // a fresh completion supersedes any in-flight one
     for (const id of renderOrder(this.given, this.launchedOrder)) {
       if (!this.launched.has(id)) { this.launched.add(id); this.launchedOrder.push(id); }
     }
@@ -92,9 +95,9 @@ export class BarRenderer {
     this.updateFillTarget();
     this.bar.classList.add("alldone");
 
-    window.setTimeout(() => this.bar.classList.add("fading"), 800);
+    this.readyTimers.push(window.setTimeout(() => this.bar.classList.add("fading"), 800));
 
-    window.setTimeout(() => {
+    this.readyTimers.push(window.setTimeout(() => {
       this.bar.style.display = "none";
       const chip = this.ensureChip(elapsedSecs);
       chip.classList.add("show");
@@ -105,11 +108,18 @@ export class BarRenderer {
         if (dismissed) return;
         dismissed = true;
         chip.classList.add("fading");
-        window.setTimeout(onDismiss, 500);
+        this.readyTimers.push(window.setTimeout(onDismiss, 500));
       };
       chip.addEventListener("click", dismiss, { once: true });
-      window.setTimeout(dismiss, Math.max(lingerSecs, 1) * 1000);
-    }, 1400);
+      this.readyTimers.push(window.setTimeout(dismiss, Math.max(lingerSecs, 1) * 1000));
+    }, 1400));
+  }
+
+  /** Cancel any in-flight showReady fade/chip timers (so a restart/pause doesn't
+   *  get hit by a stale "hide the bar" or loop callback). */
+  private clearReadyTimers() {
+    for (const t of this.readyTimers) window.clearTimeout(t);
+    this.readyTimers = [];
   }
 
   private ensureChip(elapsedSecs: number): HTMLElement {
@@ -165,9 +175,10 @@ export class BarRenderer {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  /** Stop a running scripted demo/preview sweep, if any. */
+  /** Stop a running scripted demo/preview sweep + cancel any in-flight completion. */
   stopFillSweep() {
     if (this.previewRaf) { cancelAnimationFrame(this.previewRaf); this.previewRaf = 0; }
+    this.clearReadyTimers();
   }
 
   /** Drive a continuous demo/preview fill sweep 0→100% over the current feel's

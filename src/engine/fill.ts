@@ -26,7 +26,7 @@ export function stepFill(displayed: number, target: number, feel: FillFeel | str
  *  Snappy is quick, Smooth is leisurely. Used ONLY for the scripted demo/preview
  *  (no real launch events); the real boot bar is event-driven via the PRESETS
  *  catch-up bounds above. Unknown feel → balanced. */
-const SWEEP_MS: Record<FillFeel, number> = { snappy: 2000, balanced: 3200, smooth: 4800 };
+const SWEEP_MS: Record<FillFeel, number> = { snappy: 2500, balanced: 4000, smooth: 6000 };
 
 export function sweepDurationMs(feel: FillFeel | string): number {
   return SWEEP_MS[feel as FillFeel] ?? SWEEP_MS.balanced;
