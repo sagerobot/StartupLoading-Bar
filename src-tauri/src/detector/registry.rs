@@ -5,7 +5,7 @@ use winreg::enums::*;
 use winreg::RegKey;
 
 use crate::detector::cmdline::{exe_from_command, expand_env, process_start_target};
-use crate::detector::naming::{display_name, stable_id};
+use crate::detector::naming::stable_id;
 use crate::detector::types::{ExpectedApp, StartupSource};
 
 /// Where Task Manager / Settings > Startup Apps record per-entry enable/disable
@@ -85,11 +85,7 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
             };
             out.push(ExpectedApp {
                 id: stable_id(&exe),
-                name: if value_name.trim().is_empty() {
-                    display_name(&exe)
-                } else {
-                    value_name.trim().to_string()
-                },
+                name: crate::detector::naming::friendly_name(&exe, &value_name),
                 exe_path: exe,
                 source,
             });
@@ -131,11 +127,7 @@ pub fn read_run_entries() -> Vec<crate::detector::types::ManagedEntry> {
             let enabled = !disabled_set.contains(&value_name.to_ascii_lowercase());
             out.push(ManagedEntry {
                 id: stable_id(&exe),
-                detected_name: if value_name.trim().is_empty() {
-                    display_name(&exe)
-                } else {
-                    value_name.trim().to_string()
-                },
+                detected_name: crate::detector::naming::friendly_name(&exe, &value_name),
                 exe_path: exe,
                 source: StartupSource::RegistryRun { hive: hive.to_string(), wow64 },
                 entry_key: Some(value_name),
