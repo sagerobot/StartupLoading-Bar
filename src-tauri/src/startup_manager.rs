@@ -183,7 +183,9 @@ pub(crate) fn attach_history(row: &mut StartupEntry, hist: &crate::history::Boot
 /// Gather all manageable autostart entries (Run + Startup folders + scheduled
 /// logon tasks), deduped by id, with overrides and toggle class applied.
 #[tauri::command]
-pub fn list_startup_entries() -> Vec<StartupEntry> {
+pub fn list_startup_entries(
+    manager_paths: tauri::State<crate::commands::ManagerPaths>,
+) -> Vec<StartupEntry> {
     let cfg = Config::load();
     let mut raws = crate::detector::registry::read_run_entries();
     raws.extend(crate::detector::folders::read_startup_folder_entries());
@@ -202,6 +204,8 @@ pub fn list_startup_entries() -> Vec<StartupEntry> {
     for row in &mut rows {
         attach_history(row, &hist);
     }
+    *manager_paths.0.lock().unwrap() =
+        rows.iter().map(|r| (r.id.clone(), r.exe_path.clone())).collect();
     rows
 }
 

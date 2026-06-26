@@ -34,9 +34,11 @@ pub fn run() {
         // single-instance protection isn't needed.
         .plugin(tauri_plugin_opener::init())
         .manage(commands::AppPaths::default())
+        .manage(commands::ManagerPaths::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_startup_apps,
             commands::get_icons,
+            commands::get_manager_icons,
             commands::get_config,
             commands::set_theme,
             commands::set_fill_feel,

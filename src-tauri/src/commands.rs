@@ -55,6 +55,34 @@ pub fn get_startup_apps(paths: tauri::State<AppPaths>) -> Vec<AppView> {
     apply_overrides(apps, &cfg.name_overrides, &cfg.hidden_apps)
 }
 
+/// id -> exe_path for the Startup Manager's entries (includes disabled apps,
+/// which the overlay's AppPaths never sees). Populated by list_startup_entries.
+#[derive(Default)]
+pub struct ManagerPaths(pub Mutex<HashMap<String, String>>);
+
+/// Pure join of requested ids against a id→path map (known ids only).
+pub(crate) fn collect_icon_items(
+    ids: Vec<String>,
+    map: &HashMap<String, String>,
+) -> Vec<(String, String)> {
+    ids.into_iter()
+        .filter_map(|id| map.get(&id).map(|p| (id.clone(), p.clone())))
+        .collect()
+}
+
+/// Icons for manager rows by id (parallel extraction). id -> PNG data URL.
+#[tauri::command]
+pub fn get_manager_icons(
+    ids: Vec<String>,
+    paths: tauri::State<ManagerPaths>,
+) -> HashMap<String, String> {
+    let items = {
+        let map = paths.0.lock().unwrap();
+        collect_icon_items(ids, &map)
+    };
+    icons_for(&items)
+}
+
 /// Icons for the requested ids (extracted in parallel). id -> PNG data URL.
 #[tauri::command]
 pub fn get_icons(ids: Vec<String>, paths: tauri::State<AppPaths>) -> HashMap<String, String> {
@@ -547,5 +575,15 @@ mod tests {
         assert_eq!(norm_sort("impact"), "impact");
         assert_eq!(norm_sort("name"), "name");
         assert_eq!(norm_sort("bogus"), "name");
+    }
+
+    #[test]
+    fn collect_icon_items_joins_ids_to_paths() {
+        let mut map = HashMap::new();
+        map.insert("id1".to_string(), r"c:\a\one.exe".to_string());
+        map.insert("id2".to_string(), r"c:\b\two.exe".to_string());
+        let items = collect_icon_items(vec!["id2".into(), "missing".into()], &map);
+        // Only known ids map through; unknown ids are dropped.
+        assert_eq!(items, vec![("id2".to_string(), r"c:\b\two.exe".to_string())]);
     }
 }
