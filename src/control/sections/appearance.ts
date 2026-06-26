@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { emit } from "@tauri-apps/api/event";
 import { THEME_LIST } from "../../themes/registry";
 import { getTheme } from "../../themes/registry";
 import { applyChrome } from "../chrome";
@@ -135,32 +134,22 @@ export function mount(_panel: HTMLElement) {
     return wrap;
   }
 
-  let emitTimer: number | undefined;
-  /** Push the current draft to the live overlay (debounced ~60ms). */
+  /** Push the current draft to the inline preview. */
   function onParamChange() {
-    window.clearTimeout(emitTimer);
-    emitTimer = window.setTimeout(() => {
-      emit("preview-params", { theme: activeTheme, overrides: draft }).catch((e) =>
-        console.error("[control] preview-params emit failed:", e)
-      );
-    }, 60);
+    preview.applyTheme(activeTheme, draft);
   }
 
   function openCustomize() {
     draft = { ...(savedOverrides[activeTheme] ?? {}) };
     buildControls();
     customizePanel.hidden = false;
-    invoke("open_live_preview").catch((e) =>
-      console.error("[control] open_live_preview failed:", e)
-    );
-    onParamChange(); // push the current (saved) values once the overlay is up
+    onParamChange(); // reflect the current (saved) values in the inline preview
   }
 
   function closeCustomize() {
     customizePanel.hidden = true;
-    invoke("close_live_preview").catch((e) =>
-      console.error("[control] close_live_preview failed:", e)
-    );
+    // Restore the inline preview to the saved look for the active theme.
+    preview.applyTheme(activeTheme, savedOverrides[activeTheme] ?? {});
   }
 
   function selectTheme(id: string) {
