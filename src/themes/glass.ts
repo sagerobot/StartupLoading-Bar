@@ -15,7 +15,8 @@ export const glass: ThemeManifest = {
     { key: "fill-end",        label: "Fill end",       type: "color",  cssVar: "--fill-end",        default: "#18c98b" },
     { key: "done-text",       label: "Done text",      type: "color",  cssVar: "--done-text",       default: "#06301f" },
     { key: "current-text",    label: "Current text",   type: "color",  cssVar: "--current-text",    default: "#063" },
-    { key: "shimmer-opacity", label: "Shimmer",        type: "number", cssVar: "--shimmer-opacity", default: "1", min: 0, max: 1, step: 1 },
+    { key: "fill-edge",           label: "Leading edge",   type: "color",  cssVar: "--fill-edge",           default: "#d8fff0" },
+    { key: "fill-edge-intensity", label: "Edge intensity", type: "length", cssVar: "--fill-edge-intensity", default: "1", min: 0, max: 2, step: 0.1 },
     { key: "glow",            label: "Completion glow", type: "color", cssVar: "--glow",            default: "rgba(78,240,176,.6)" },
   ],
   chrome: {

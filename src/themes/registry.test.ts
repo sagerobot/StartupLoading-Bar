@@ -23,10 +23,9 @@ describe("theme registry", () => {
     expect([...s.keys()].sort()).toEqual(surface);
     // ...but genuinely different skins (backgrounds all distinct).
     expect(new Set([g, m, s].map((x) => x.get("--bar-bg"))).size).toBe(3);
-    // Glass shimmers, Minimal is flat — these are the literal CSS-var values
-    // (strings written to `opacity`), not booleans.
-    expect(g.get("--shimmer-opacity")).toBe("1");
-    expect(m.get("--shimmer-opacity")).toBe("0");
+    // Glass and Minimal have distinct leading-edge colors
+    expect(g.get("--fill-edge")).toBe("#d8fff0");
+    expect(m.get("--fill-edge")).toBe("#cfe0ff");
   });
 
   it("THEME_LIST exposes every registered theme with a non-empty name", () => {
