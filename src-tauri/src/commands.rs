@@ -230,35 +230,6 @@ pub fn preview_overlay(app: tauri::AppHandle) {
     });
 }
 
-/// Open (or switch) the overlay into LIVE customization-preview mode. Builds it
-/// off the main thread with ?preview=live; if an overlay already exists (e.g. a
-/// leftover demo preview, same label / different URL), navigates it to the live
-/// URL so it's guaranteed to be in live mode.
-#[tauri::command]
-pub fn open_live_preview(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
-        use tauri::Manager;
-        if let Some(win) = app.get_webview_window("overlay") {
-            let _ = win.show();
-            let _ = win.eval("window.location.href = 'index.html?preview=live'");
-            return;
-        }
-        match build_overlay_window(&app, "index.html?preview=live") {
-            Ok(win) => position_and_show_overlay(&win),
-            Err(e) => eprintln!("[control] open_live_preview build failed: {e}"),
-        }
-    });
-}
-
-/// Close the live-preview overlay if present.
-#[tauri::command]
-pub fn close_live_preview(app: tauri::AppHandle) {
-    use tauri::Manager;
-    if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.close();
-    }
-}
-
 /// Called by the overlay frontend once the loading bar's completion sequence
 /// finishes. Transitions this boot process into the resident tray app instead
 /// of letting the window close (which would exit). Shows the dashboard on first

@@ -47,8 +47,6 @@ pub fn run() {
             commands::finish_overlay,
             commands::complete_onboarding,
             commands::preview_overlay,
-            commands::open_live_preview,
-            commands::close_live_preview,
             startup_manager::list_startup_entries,
             startup_manager::set_startup_enabled
         ])
