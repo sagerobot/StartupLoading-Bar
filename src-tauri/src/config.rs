@@ -30,6 +30,8 @@ pub struct Config {
     pub bar_offset_px: u32,
     /// Placement area: "work-area" (excludes the taskbar) or "full-monitor".
     pub bar_bounds: String,
+    /// Loading-bar fill sweep feel: "snappy" | "balanced" | "smooth".
+    pub fill_feel: String,
 }
 
 impl Default for Config {
@@ -49,6 +51,7 @@ impl Default for Config {
             bar_anchor: "top".to_string(),
             bar_offset_px: 50,
             bar_bounds: "work-area".to_string(),
+            fill_feel: "balanced".to_string(),
         }
     }
 }
@@ -184,5 +187,16 @@ mod tests {
         assert_eq!(back.bar_anchor, "top");
         assert_eq!(back.bar_offset_px, 50);
         assert_eq!(back.bar_bounds, "work-area");
+    }
+
+    #[test]
+    fn fill_feel_defaults_to_balanced() {
+        assert_eq!(Config::default().fill_feel, "balanced");
+    }
+
+    #[test]
+    fn old_config_loads_with_fill_feel_default() {
+        let back: Config = toml::from_str("theme = \"glass\"").unwrap();
+        assert_eq!(back.fill_feel, "balanced");
     }
 }

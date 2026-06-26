@@ -81,6 +81,18 @@ pub fn set_theme(theme: String) -> Result<(), String> {
     cfg.save().map_err(|e| e.to_string())
 }
 
+/// Persist the loading-bar fill sweep feel. Unknown values normalize to "balanced".
+#[tauri::command]
+pub fn set_fill_feel(feel: String) -> Result<(), String> {
+    let feel = match feel.as_str() {
+        "snappy" | "balanced" | "smooth" => feel,
+        _ => "balanced".to_string(),
+    };
+    let mut cfg = Config::load();
+    cfg.fill_feel = feel;
+    cfg.save().map_err(|e| e.to_string())
+}
+
 /// Persist per-theme parameter overrides for one theme (replacing that theme's
 /// map; an empty map clears its customizations). Values are stored verbatim —
 /// the renderer ignores anything that isn't valid CSS.

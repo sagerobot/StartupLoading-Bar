@@ -17,6 +17,7 @@ export interface Config {
   bar_bounds: string;
   post_boot: string;
   close_action: string;
+  fill_feel: string;
   theme_overrides: Record<string, Record<string, string>>;
 }
 
