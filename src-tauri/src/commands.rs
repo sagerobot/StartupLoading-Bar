@@ -93,6 +93,22 @@ pub fn set_fill_feel(feel: String) -> Result<(), String> {
     cfg.save().map_err(|e| e.to_string())
 }
 
+/// Normalize a manager-sort key; unknown values fall back to "name".
+pub(crate) fn norm_sort(sort: &str) -> String {
+    match sort {
+        "time" | "impact" | "name" => sort.to_string(),
+        _ => "name".to_string(),
+    }
+}
+
+/// Persist the Startup Manager's sort choice so it's restored next open.
+#[tauri::command]
+pub fn set_manager_sort(sort: String) -> Result<(), String> {
+    let mut cfg = Config::load();
+    cfg.manager_sort = norm_sort(&sort);
+    cfg.save().map_err(|e| e.to_string())
+}
+
 /// Persist per-theme parameter overrides for one theme (replacing that theme's
 /// map; an empty map clears its customizations). Values are stored verbatim —
 /// the renderer ignores anything that isn't valid CSS.
@@ -523,5 +539,13 @@ mod tests {
         let out = apply_behavior_settings(cfg, s);
         assert_eq!(out.theme, "synthwave");
         assert_eq!(out.hidden_apps, vec!["c:\\a\\x.exe".to_string()]);
+    }
+
+    #[test]
+    fn norm_sort_accepts_known_and_defaults_unknown() {
+        assert_eq!(norm_sort("time"), "time");
+        assert_eq!(norm_sort("impact"), "impact");
+        assert_eq!(norm_sort("name"), "name");
+        assert_eq!(norm_sort("bogus"), "name");
     }
 }

@@ -32,6 +32,8 @@ pub struct Config {
     pub bar_bounds: String,
     /// Loading-bar fill sweep feel: "snappy" | "balanced" | "smooth".
     pub fill_feel: String,
+    /// Startup Manager sort: "name" | "time" | "impact".
+    pub manager_sort: String,
 }
 
 impl Default for Config {
@@ -52,6 +54,7 @@ impl Default for Config {
             bar_offset_px: 50,
             bar_bounds: "work-area".to_string(),
             fill_feel: "balanced".to_string(),
+            manager_sort: "name".to_string(),
         }
     }
 }
@@ -198,5 +201,16 @@ mod tests {
     fn old_config_loads_with_fill_feel_default() {
         let back: Config = toml::from_str("theme = \"glass\"").unwrap();
         assert_eq!(back.fill_feel, "balanced");
+    }
+
+    #[test]
+    fn manager_sort_defaults_to_name() {
+        assert_eq!(Config::default().manager_sort, "name");
+    }
+
+    #[test]
+    fn old_config_loads_with_manager_sort_default() {
+        let back: Config = toml::from_str("theme = \"glass\"").unwrap();
+        assert_eq!(back.manager_sort, "name");
     }
 }

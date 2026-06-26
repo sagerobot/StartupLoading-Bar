@@ -40,6 +40,7 @@ pub fn run() {
             commands::get_config,
             commands::set_theme,
             commands::set_fill_feel,
+            commands::set_manager_sort,
             commands::set_theme_overrides,
             commands::set_behavior_settings,
             commands::set_startup_name,
