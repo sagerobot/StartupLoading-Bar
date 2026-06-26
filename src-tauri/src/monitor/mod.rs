@@ -66,8 +66,16 @@ pub fn run<F: FnMut(MonitorEvent)>(
     let mut sys = System::new_all();
     sys.refresh_all();
 
+    // CPU ms accumulator: each tick contributes cpu_usage% × interval_ms / 100
+    // to each already-launched process's running total, yielding integrated CPU
+    // time rather than a snapshot or wall-clock proxy.
+    let mut cpu_ms_acc: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    let interval_ms = cfg.interval.as_millis() as f64;
+
     // Reconcile already-running processes as the first tick's launches.
     let mut first = detect_launched(&sys, expected, &mut launched, &mut order, &mut sink);
+    // Accumulate after detect so the tick only counts for recognized processes.
+    accumulate_cpu(&sys, expected, &launched, interval_ms, &mut cpu_ms_acc);
     sink(MonitorEvent::Progress { done: launched.len(), total });
 
     loop {
@@ -78,6 +86,9 @@ pub fn run<F: FnMut(MonitorEvent)>(
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
 
         let newly = detect_launched(&sys, expected, &mut launched, &mut order, &mut sink);
+        // Accumulate after detect so newly-recognized processes start counting
+        // from the tick they are first seen.
+        accumulate_cpu(&sys, expected, &launched, interval_ms, &mut cpu_ms_acc);
         if !newly.is_empty() {
             sink(MonitorEvent::Progress { done: launched.len(), total });
         }
@@ -109,11 +120,11 @@ pub fn run<F: FnMut(MonitorEvent)>(
                 .or_insert_with(|| measure::start_offset(proc.start_time(), boot_time));
             let du = proc.disk_usage();
             let disk = du.total_read_bytes.saturating_add(du.total_written_bytes);
-            // sysinfo 0.32.1 does not expose accumulated_cpu_time(); run_time()
-            // returns wall-clock seconds since the process started. Multiply by
-            // 1000 to convert to milliseconds so the unit matches impact_score's
-            // cpu_ms parameter (cumulative, non-delta — not a per-refresh delta).
-            let cpu_ms = proc.run_time().saturating_mul(1000);
+            // CPU ms = Σ (cpu_usage% × tick_interval_ms / 100) accumulated
+            // across every monitor tick while the process was running. This
+            // integrates the per-refresh percentage into real CPU time consumed,
+            // giving a meaningful load signal rather than a wall-clock proxy.
+            let cpu_ms = cpu_ms_acc.get(&id).copied().unwrap_or(0.0).round() as u64;
             impact_scores
                 .entry(id)
                 .or_insert_with(|| measure::impact_score(cpu_ms, disk));
@@ -122,6 +133,28 @@ pub fn run<F: FnMut(MonitorEvent)>(
 
     sink(MonitorEvent::Ready { elapsed_secs });
     RunOutcome { launched, order, elapsed_secs, start_offsets, impact_scores }
+}
+
+/// Add this tick's CPU contribution (cpu_usage% over interval_ms → CPU ms) to
+/// each matched, already-launched process's running total.
+fn accumulate_cpu(
+    sys: &System,
+    expected: &[ExpectedApp],
+    launched: &HashSet<String>,
+    interval_ms: f64,
+    acc: &mut std::collections::HashMap<String, f64>,
+) {
+    for proc in sys.processes().values() {
+        let id = match proc.exe() {
+            Some(p) => match_running(expected, &p.to_string_lossy()),
+            None => match_running_by_name(expected, &proc.name().to_string_lossy()),
+        };
+        if let Some(id) = id {
+            if launched.contains(&id) {
+                *acc.entry(id).or_insert(0.0) += proc.cpu_usage() as f64 * interval_ms / 100.0;
+            }
+        }
+    }
 }
 
 /// Returns the ids newly observed as launched this scan (and emits AppLaunched).
