@@ -8,7 +8,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; background: var(--cc-bg); }
 body {
   background: var(--cc-bg);
   color: var(--cc-text);

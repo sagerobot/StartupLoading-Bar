@@ -72,9 +72,3 @@ body.anchor-bottom #chip.show { animation-name: chipin-bottom; }
 
 /* New/unconfirmed apps: subtle dashed outline until learned. */
 .seg.provisional { outline: 1px dashed rgba(255,255,255,.25); outline-offset: -3px; }
-
-/* Live customization preview: a steady completion glow so the --glow param is
-   visible without running the completion sequence. */
-#bar.preview-glow {
-  box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08), 0 0 26px 4px var(--glow, rgba(78,240,176,.7));
-}
