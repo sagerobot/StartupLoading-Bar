@@ -1,6 +1,7 @@
 pub mod completion;
 pub mod events;
 pub mod matching;
+pub mod measure;
 
 pub use events::MonitorEvent;
 
@@ -42,6 +43,10 @@ pub struct RunOutcome {
     pub launched: HashSet<String>,
     pub order: Vec<String>,
     pub elapsed_secs: u64,
+    /// id -> seconds after boot the process appeared.
+    pub start_offsets: std::collections::HashMap<String, u32>,
+    /// id -> relative startup impact score.
+    pub impact_scores: std::collections::HashMap<String, f64>,
 }
 
 /// Watch processes until startup is "done" per the completion policy, invoking
@@ -82,8 +87,41 @@ pub fn run<F: FnMut(MonitorEvent)>(
     }
 
     let elapsed_secs = start.elapsed().as_secs();
+
+    // Final pass: for every app we saw launch, read its process's creation time
+    // and accumulated CPU + disk usage to derive start offset and impact. Apps
+    // whose process is elevated (path hidden) or already exited are simply
+    // absent from the maps — callers render those rows without time/impact.
+    let mut start_offsets = std::collections::HashMap::new();
+    let mut impact_scores = std::collections::HashMap::new();
+    let boot_time = System::boot_time();
+    for proc in sys.processes().values() {
+        let id = match proc.exe() {
+            Some(p) => match_running(expected, &p.to_string_lossy()),
+            None => match_running_by_name(expected, &proc.name().to_string_lossy()),
+        };
+        if let Some(id) = id {
+            if !launched.contains(&id) {
+                continue;
+            }
+            start_offsets
+                .entry(id.clone())
+                .or_insert_with(|| measure::start_offset(proc.start_time(), boot_time));
+            let du = proc.disk_usage();
+            let disk = du.total_read_bytes.saturating_add(du.total_written_bytes);
+            // sysinfo 0.32.1 does not expose accumulated_cpu_time(); run_time()
+            // returns wall-clock seconds since the process started. Multiply by
+            // 1000 to convert to milliseconds so the unit matches impact_score's
+            // cpu_ms parameter (cumulative, non-delta — not a per-refresh delta).
+            let cpu_ms = proc.run_time().saturating_mul(1000);
+            impact_scores
+                .entry(id)
+                .or_insert_with(|| measure::impact_score(cpu_ms, disk));
+        }
+    }
+
     sink(MonitorEvent::Ready { elapsed_secs });
-    RunOutcome { launched, order, elapsed_secs }
+    RunOutcome { launched, order, elapsed_secs, start_offsets, impact_scores }
 }
 
 /// Returns the ids newly observed as launched this scan (and emits AppLaunched).

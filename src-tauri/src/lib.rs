@@ -100,6 +100,7 @@ pub fn run() {
                 );
 
                 history.record_boot(&ids, &outcome.order);
+                history.record_measurements(&outcome.start_offsets, &outcome.impact_scores);
                 let _ = history.save();
             });
 
