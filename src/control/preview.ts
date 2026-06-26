@@ -14,12 +14,11 @@ const PREVIEW_APPS: AppView[] = [
 export interface PreviewHandle {
   /** Re-skin the inline bar with a theme + optional draft overrides. */
   applyTheme(themeId: string, overrides: Record<string, string>): void;
+  setFeel(feel: string): void;
 }
 
 const AUTOPLAY_KEY = "slb-preview-autoplay";
-// Matches the preview's scoped shimmer duration (.theme-preview .seg.current::after
-// in control.css) so each segment shows exactly one clean shimmer sweep before the
-// fill advances — otherwise the sweep restarts ~1/4 of the way through.
+// Delay between each simulated app "launching" in the preview cycle.
 const STEP_MS = 900;
 const PREVIEW_LINGER_SECS = 1.6;
 
@@ -117,5 +116,8 @@ export function mountPreview(container: HTMLElement): PreviewHandle {
   selectStatic("bar");
   if (autoplay) setPlaying(true);
 
-  return { applyTheme: apply };
+  return {
+    applyTheme: apply,
+    setFeel: (feel: string) => renderer.setFeel(feel),
+  };
 }

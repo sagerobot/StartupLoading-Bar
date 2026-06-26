@@ -73,6 +73,7 @@ async function main() {
   applyPlacement(cfg);
 
   renderer.setCompressionMode(cfg.compression_mode);
+  renderer.setFeel(cfg.fill_feel);
   renderer.setApps(apps);
   appsReady = true;
   for (const id of buffered) renderer.markLaunched(id);
@@ -97,6 +98,7 @@ async function runDemo(renderer: BarRenderer) {
 
   const apps = demoApps(real);
   renderer.setCompressionMode(cfg.compression_mode);
+  renderer.setFeel(cfg.fill_feel);
   renderer.setApps(apps);
 
   // Icons load after first paint (canned apps have none — the lookup just

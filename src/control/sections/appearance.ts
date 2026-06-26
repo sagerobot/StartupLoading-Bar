@@ -16,6 +16,14 @@ export function mount(_panel: HTMLElement) {
       <div id="theme-buttons" class="theme-buttons"></div>
     </div>
     <div id="theme-preview"></div>
+    <div class="actions theme-row">
+      <span class="row-label">Sweep:</span>
+      <div class="tp-seg" id="feel-seg">
+        <button class="tp-segbtn" data-feel="snappy">Snappy</button>
+        <button class="tp-segbtn" data-feel="balanced">Balanced</button>
+        <button class="tp-segbtn" data-feel="smooth">Smooth</button>
+      </div>
+    </div>
     <div class="actions">
       <button id="preview-bar">Preview loading bar</button>
     </div>
@@ -42,6 +50,22 @@ export function mount(_panel: HTMLElement) {
   const themeButtons = document.getElementById("theme-buttons")!;
   const preview = mountPreview(document.getElementById("theme-preview")!);
   let activeTheme = "";
+
+  const feelSeg = document.getElementById("feel-seg")!;
+  function setFeel(feel: string, persist: boolean) {
+    feelSeg.querySelectorAll<HTMLElement>(".tp-segbtn").forEach((b) =>
+      b.classList.toggle("active", b.dataset.feel === feel)
+    );
+    preview.setFeel(feel);
+    if (persist) {
+      invoke("set_fill_feel", { feel }).catch((e) =>
+        console.error("[control] set_fill_feel failed:", e)
+      );
+    }
+  }
+  feelSeg.querySelectorAll<HTMLElement>(".tp-segbtn").forEach((b) =>
+    b.addEventListener("click", () => setFeel(b.dataset.feel!, true))
+  );
 
   // Per-theme saved overrides; populated from get_config on load.
   let savedOverrides: Record<string, Record<string, string>> = {};
@@ -176,6 +200,7 @@ export function mount(_panel: HTMLElement) {
       savedOverrides = cfg.theme_overrides ?? {};
       applyChrome(cfg.theme);
       preview.applyTheme(cfg.theme, savedOverrides[cfg.theme] ?? {});
+      setFeel(cfg.fill_feel ?? "balanced", false);
       renderThemeButtons();
     })
     .catch(() => renderThemeButtons());

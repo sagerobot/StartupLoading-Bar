@@ -148,9 +148,6 @@ button.active:hover { background: #15b87e; border-color: transparent; }
    then snaps it back to center. A vertical-only entrance keeps it centered. */
 @keyframes tp-chipin { from { transform: translateY(-8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 .theme-preview #chip.show { animation-name: tp-chipin; }
-/* Match the shimmer sweep to the fill cadence (STEP_MS) so each current segment
-   shows one clean sweep instead of restarting partway through as the fill moves on. */
-.theme-preview .seg.current::after { animation-duration: 0.9s; }
 .theme-preview .tp-controls { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .tp-btn { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .tp-autoplay { display: inline-flex; align-items: center; gap: 6px; color: var(--cc-muted); font-size: 13px; }
@@ -158,3 +155,4 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .tp-segbtn { border: none; border-radius: 0; padding: 7px 12px; background: transparent; color: var(--cc-muted); }
 .tp-segbtn.active { background: var(--cc-surface); color: var(--cc-text); }
 .tp-segbtn:hover { background: var(--cc-surface); }
+#feel-seg { margin-left: 4px; }
