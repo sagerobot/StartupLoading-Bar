@@ -143,6 +143,14 @@ button.active:hover { background: #15b87e; border-color: transparent; }
   position: relative; top: auto; left: auto; transform: none; margin: 0 auto;
 }
 .theme-preview #chip { position: relative; top: auto; left: auto; transform: none; }
+/* The preview chip is flex-centered, so its entrance must not use the overlay's
+   translateX(-50%) centering (chipin) — that shoves it left during the animation
+   then snaps it back to center. A vertical-only entrance keeps it centered. */
+@keyframes tp-chipin { from { transform: translateY(-8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.theme-preview #chip.show { animation-name: tp-chipin; }
+/* Match the shimmer sweep to the fill cadence (STEP_MS) so each current segment
+   shows one clean sweep instead of restarting partway through as the fill moves on. */
+.theme-preview .seg.current::after { animation-duration: 0.9s; }
 .theme-preview .tp-controls { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .tp-btn { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .tp-autoplay { display: inline-flex; align-items: center; gap: 6px; color: var(--cc-muted); font-size: 13px; }

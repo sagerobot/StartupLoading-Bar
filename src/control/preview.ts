@@ -17,7 +17,10 @@ export interface PreviewHandle {
 }
 
 const AUTOPLAY_KEY = "slb-preview-autoplay";
-const STEP_MS = 350;
+// Matches the preview's scoped shimmer duration (.theme-preview .seg.current::after
+// in control.css) so each segment shows exactly one clean shimmer sweep before the
+// fill advances — otherwise the sweep restarts ~1/4 of the way through.
+const STEP_MS = 900;
 const PREVIEW_LINGER_SECS = 1.6;
 
 export function mountPreview(container: HTMLElement): PreviewHandle {
