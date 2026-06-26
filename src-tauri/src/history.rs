@@ -15,6 +15,31 @@ pub struct EntryHistory {
     /// startup order so the bar starts apps near their eventual positions.
     #[serde(default)]
     pub launch_ranks: Vec<u32>,
+    /// Rolling window of "seconds after boot" this entry's process appeared.
+    #[serde(default)]
+    pub start_offsets: Vec<u32>,
+    /// Rolling window of this entry's relative startup impact score.
+    #[serde(default)]
+    pub impact_scores: Vec<f64>,
+}
+
+impl EntryHistory {
+    /// Mean "seconds into boot" over the window, rounded; None if no samples.
+    pub fn avg_start_offset(&self) -> Option<u32> {
+        if self.start_offsets.is_empty() {
+            return None;
+        }
+        let sum: u64 = self.start_offsets.iter().map(|&v| v as u64).sum();
+        Some(((sum as f64 / self.start_offsets.len() as f64).round()) as u32)
+    }
+
+    /// Mean impact score over the window; None if no samples.
+    pub fn avg_impact(&self) -> Option<f64> {
+        if self.impact_scores.is_empty() {
+            return None;
+        }
+        Some(self.impact_scores.iter().sum::<f64>() / self.impact_scores.len() as f64)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -111,6 +136,30 @@ impl BootHistory {
         }
         // Prune entries no longer among the candidates (uninstalled/filtered).
         self.entries.retain(|id, _| present.contains(id));
+    }
+
+    /// Append this boot's per-app measurements (seconds-into-boot and impact
+    /// score) to each present id's rolling window, trimming to `WINDOW`. Only
+    /// ids appearing in the maps are touched (mirrors `launch_ranks`: samples,
+    /// not boots). Call after `record_boot`.
+    pub fn record_measurements(
+        &mut self,
+        start_offsets: &HashMap<String, u32>,
+        impact_scores: &HashMap<String, f64>,
+    ) {
+        fn push_cap<T: Copy>(buf: &mut Vec<T>, v: T) {
+            buf.push(v);
+            if buf.len() > WINDOW {
+                let excess = buf.len() - WINDOW;
+                buf.drain(0..excess);
+            }
+        }
+        for (id, &off) in start_offsets {
+            push_cap(&mut self.entries.entry(id.clone()).or_default().start_offsets, off);
+        }
+        for (id, &imp) in impact_scores {
+            push_cap(&mut self.entries.entry(id.clone()).or_default().impact_scores, imp);
+        }
     }
 
     /// Candidate ids sorted by predicted launch order: apps with launch-rank
@@ -242,5 +291,50 @@ mod tests {
         let h = BootHistory::load_from(&p);
         assert_eq!(h.boot_counter, 0);
         assert!(h.entries.is_empty());
+    }
+
+    #[test]
+    fn record_measurements_pushes_and_caps_window() {
+        let mut h = BootHistory::default();
+        for i in 0..7u32 {
+            let offs: HashMap<String, u32> = [("a".to_string(), 30 + i)].into_iter().collect();
+            let imps: HashMap<String, f64> = [("a".to_string(), 100.0 + i as f64)].into_iter().collect();
+            h.record_measurements(&offs, &imps);
+        }
+        let e = &h.entries["a"];
+        assert!(e.start_offsets.len() <= 5);
+        assert!(e.impact_scores.len() <= 5);
+        // Kept the most recent 5 (32..=36 for offsets).
+        assert_eq!(e.start_offsets, vec![32, 33, 34, 35, 36]);
+    }
+
+    #[test]
+    fn record_measurements_only_touches_present_ids() {
+        let mut h = BootHistory::default();
+        let offs: HashMap<String, u32> = [("a".to_string(), 10)].into_iter().collect();
+        let imps: HashMap<String, f64> = [("a".to_string(), 5.0)].into_iter().collect();
+        h.record_measurements(&offs, &imps);
+        assert!(h.entries.contains_key("a"));
+        assert!(!h.entries.contains_key("b"));
+    }
+
+    #[test]
+    fn averages_round_and_handle_empty() {
+        let mut e = EntryHistory::default();
+        assert_eq!(e.avg_start_offset(), None);
+        assert_eq!(e.avg_impact(), None);
+        e.start_offsets = vec![40, 36, 39]; // mean 38.33 -> 38
+        e.impact_scores = vec![10.0, 20.0];  // mean 15.0
+        assert_eq!(e.avg_start_offset(), Some(38));
+        assert_eq!(e.avg_impact(), Some(15.0));
+    }
+
+    #[test]
+    fn old_history_without_new_fields_loads() {
+        // EntryHistory serialized before these fields existed must still deserialize.
+        let json = r#"{"recent":[true],"last_present_boot":3}"#;
+        let e: EntryHistory = serde_json::from_str(json).unwrap();
+        assert!(e.start_offsets.is_empty());
+        assert!(e.impact_scores.is_empty());
     }
 }
