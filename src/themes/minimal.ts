@@ -1,8 +1,8 @@
 import type { ThemeManifest } from "./types";
 
-/** Flat, opaque skin: no blur, square-ish corners, single blue accent, shimmer
- *  off. Same param keys as Glass with different values — switching to it must
- *  restyle the bar with no renderer or structural-CSS change. */
+/** Flat, opaque skin: no blur, square-ish corners, single blue accent, subtle
+ *  leading edge. Same param keys as Glass with different values — switching to it
+ *  must restyle the bar with no renderer or structural-CSS change. */
 export const minimal: ThemeManifest = {
   id: "minimal",
   name: "Minimal",

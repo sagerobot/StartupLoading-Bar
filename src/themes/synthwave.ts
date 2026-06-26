@@ -1,9 +1,9 @@
 import type { ThemeManifest } from "./types";
 
 /** Outrun-neon skin: hot-magenta → electric-cyan fill on a deep indigo bar,
- *  neon-magenta border + completion glow, cyan pending text, shimmer on. Same
- *  param surface as the other skins (colors/radius/blur/shimmer/glow) — no
- *  structural change. (Scanlines would need new structural CSS — a later L2
+ *  neon-magenta border + completion glow, cyan pending text, bright cyan leading
+ *  edge. Same param surface as the other skins (colors/radius/blur/edge/glow) —
+ *  no structural change. (Scanlines would need new structural CSS — a later L2
  *  step — so they're intentionally not part of this skin.) */
 export const synthwave: ThemeManifest = {
   id: "synthwave",
