@@ -1,6 +1,7 @@
 import { computeLayout } from "./layout";
 import { renderOrder } from "./order";
 import { showName, type CompressionMode } from "./compression";
+import { stepFill, type FillFeel } from "./fill";
 
 export interface AppView { id: string; name: string; provisional: boolean; }
 
@@ -31,10 +32,23 @@ export class BarRenderer {
   private icons = new Map<string, string>();
   private segW = 0;
   private compressionMode: CompressionMode = "current-keeps-name";
+  private fill!: HTMLElement;
+  private fillEdge!: HTMLElement;
+  private displayed = 0; // rendered fill fraction 0..1
+  private target = 0;    // desired fill fraction 0..1
+  private feel: FillFeel = "balanced";
+  private rafId = 0;
+  private lastTs = 0;
+  private reducedMotion =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
 
   constructor(bar: HTMLElement) { this.bar = bar; }
 
   setCompressionMode(mode: string) { this.compressionMode = mode as CompressionMode; }
+
+  setFeel(feel: string) { this.feel = (feel as FillFeel); }
 
   setApps(apps: AppView[]) {
     this.apps = apps;
@@ -42,8 +56,11 @@ export class BarRenderer {
     this.launchedOrder = [];
     this.launched = new Set();
     this.icons.clear(); // avoid carrying stale icons across a re-init
+    this.displayed = 0;
+    this.target = 0;
+    if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
     this.relayout();
-    this.buildNodes();
+    this.buildNodes();   // ensureFill() runs here; writeFill() shows 0%
     this.paint();
   }
 
@@ -52,6 +69,7 @@ export class BarRenderer {
     this.launched.add(id);
     this.launchedOrder.push(id);
     this.paint();
+    this.updateFillTarget();
   }
 
   applyIcons(icons: Record<string, string>) {
@@ -69,6 +87,7 @@ export class BarRenderer {
       if (!this.launched.has(id)) { this.launched.add(id); this.launchedOrder.push(id); }
     }
     this.paint();
+    this.updateFillTarget();
     this.bar.classList.add("alldone");
 
     window.setTimeout(() => this.bar.classList.add("fading"), 800);
@@ -102,6 +121,48 @@ export class BarRenderer {
     return chip;
   }
 
+  /** Create the fill layer + leading edge once; (re)attach as the bar's first child. */
+  private ensureFill() {
+    if (!this.fill) {
+      this.fill = document.createElement("div");
+      this.fill.className = "bar-fill";
+      this.fillEdge = document.createElement("div");
+      this.fillEdge.className = "bar-fill-edge";
+      this.fill.appendChild(this.fillEdge);
+    }
+    this.bar.insertBefore(this.fill, this.bar.firstChild);
+    this.writeFill();
+  }
+
+  private writeFill() { this.fill.style.width = `${this.displayed * 100}%`; }
+
+  private targetFraction(): number {
+    return this.apps.length ? this.launched.size / this.apps.length : 0;
+  }
+
+  /** Point the controller at the current launched ratio; animate (or jump, under
+   *  reduced motion / no apps) the fill toward it. */
+  private updateFillTarget() {
+    this.target = this.targetFraction();
+    if (this.reducedMotion) { this.displayed = this.target; this.writeFill(); return; }
+    this.startFillLoop();
+  }
+
+  private startFillLoop() {
+    if (this.rafId) return;
+    this.lastTs = 0;
+    const tick = (ts: number) => {
+      if (!this.lastTs) this.lastTs = ts;
+      const dt = ts - this.lastTs;
+      this.lastTs = ts;
+      this.displayed = stepFill(this.displayed, this.target, this.feel, dt);
+      this.writeFill();
+      if (Math.abs(this.displayed - this.target) < 1e-4) { this.rafId = 0; return; }
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
   private relayout() {
     const { barWidth, segmentWidth } = computeLayout({
       appCount: this.apps.length,
@@ -116,6 +177,7 @@ export class BarRenderer {
   private buildNodes() {
     this.bar.innerHTML = "";
     this.nodes.clear();
+    this.ensureFill();
     for (const app of this.apps) {
       const el = document.createElement("div");
       el.className = "seg pending";
