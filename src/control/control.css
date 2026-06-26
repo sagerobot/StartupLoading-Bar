@@ -143,3 +143,10 @@ button.active:hover { background: #15b87e; border-color: transparent; }
   position: relative; top: auto; left: auto; transform: none; margin: 0 auto;
 }
 .theme-preview #chip { position: relative; top: auto; left: auto; transform: none; }
+.theme-preview .tp-controls { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.tp-btn { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.tp-autoplay { display: inline-flex; align-items: center; gap: 6px; color: var(--cc-muted); font-size: 13px; }
+.tp-seg { display: inline-flex; border: 1px solid var(--cc-border); border-radius: 8px; overflow: hidden; }
+.tp-segbtn { border: none; border-radius: 0; padding: 7px 12px; background: transparent; color: var(--cc-muted); }
+.tp-segbtn.active { background: var(--cc-surface); color: var(--cc-text); }
+.tp-segbtn:hover { background: var(--cc-surface); }
