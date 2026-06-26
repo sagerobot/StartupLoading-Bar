@@ -6,6 +6,7 @@ import { applyChrome } from "../chrome";
 import type { ThemeParam } from "../../themes/types";
 import { parseColor, formatColor } from "../../themes/color";
 import type { Config } from "../../engine/render";
+import { mountPreview } from "../preview";
 
 export function mount(_panel: HTMLElement) {
   _panel.innerHTML = `
@@ -15,6 +16,7 @@ export function mount(_panel: HTMLElement) {
       <span class="row-label">Theme:</span>
       <div id="theme-buttons" class="theme-buttons"></div>
     </div>
+    <div id="theme-preview"></div>
     <div class="actions">
       <button id="preview-bar">Preview loading bar</button>
     </div>
@@ -39,6 +41,7 @@ export function mount(_panel: HTMLElement) {
 
   // Appearance: one button per theme. Clicking persists the theme and previews it.
   const themeButtons = document.getElementById("theme-buttons")!;
+  const preview = mountPreview(document.getElementById("theme-preview")!);
   let activeTheme = "";
 
   // Per-theme saved overrides; populated from get_config on load.
@@ -163,21 +166,17 @@ export function mount(_panel: HTMLElement) {
   function selectTheme(id: string) {
     activeTheme = id;
     applyChrome(id);
+    preview.applyTheme(id, savedOverrides[id] ?? {});
     renderThemeButtons();
-    const persisted = invoke("set_theme", { theme: id }).catch((e) =>
+    invoke("set_theme", { theme: id }).catch((e) =>
       console.error("[control] set_theme failed:", e)
     );
     if (!customizePanel.hidden) {
-      // Customizing: retarget the live overlay to the new theme.
+      // Customizing: retarget controls to the new theme (preview updates via the
+      // customize draft handler in Task 4).
       draft = { ...(savedOverrides[id] ?? {}) };
       buildControls();
       onParamChange();
-    } else {
-      // Not customizing: persist first, THEN play a one-shot demo, so the demo
-      // overlay reads the new theme from config (avoids a set_theme/preview race).
-      persisted
-        .then(() => invoke("preview_overlay"))
-        .catch((e) => console.error("[control] preview_overlay failed:", e));
     }
   }
 
@@ -187,6 +186,7 @@ export function mount(_panel: HTMLElement) {
       activeTheme = cfg.theme;
       savedOverrides = cfg.theme_overrides ?? {};
       applyChrome(cfg.theme);
+      preview.applyTheme(cfg.theme, savedOverrides[cfg.theme] ?? {});
       renderThemeButtons();
     })
     .catch(() => renderThemeButtons());
