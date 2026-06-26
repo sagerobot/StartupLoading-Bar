@@ -1,5 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { stepFill } from "./fill";
+import { stepFill, sweepDurationMs } from "./fill";
+
+describe("sweepDurationMs", () => {
+  it("snappy is quicker than balanced is quicker than smooth", () => {
+    expect(sweepDurationMs("snappy")).toBeLessThan(sweepDurationMs("balanced"));
+    expect(sweepDurationMs("balanced")).toBeLessThan(sweepDurationMs("smooth"));
+  });
+  it("unknown feel falls back to balanced", () => {
+    expect(sweepDurationMs("bogus")).toBe(sweepDurationMs("balanced"));
+  });
+});
 
 describe("stepFill", () => {
   it("returns target exactly when already there", () => {

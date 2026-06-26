@@ -21,3 +21,13 @@ export function stepFill(displayed: number, target: number, feel: FillFeel | str
   if (step >= Math.abs(dist)) return target; // clamp, no overshoot
   return displayed + Math.sign(dist) * step;
 }
+
+/** How long the demo/preview fill sweep takes to glide 0→100% for each feel (ms).
+ *  Snappy is quick, Smooth is leisurely. Used ONLY for the scripted demo/preview
+ *  (no real launch events); the real boot bar is event-driven via the PRESETS
+ *  catch-up bounds above. Unknown feel → balanced. */
+const SWEEP_MS: Record<FillFeel, number> = { snappy: 2000, balanced: 3200, smooth: 4800 };
+
+export function sweepDurationMs(feel: FillFeel | string): number {
+  return SWEEP_MS[feel as FillFeel] ?? SWEEP_MS.balanced;
+}

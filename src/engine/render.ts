@@ -1,7 +1,7 @@
 import { computeLayout } from "./layout";
 import { renderOrder } from "./order";
 import { showName, type CompressionMode } from "./compression";
-import { stepFill, type FillFeel } from "./fill";
+import { stepFill, sweepDurationMs, type FillFeel } from "./fill";
 
 export interface AppView { id: string; name: string; provisional: boolean; }
 
@@ -40,6 +40,7 @@ export class BarRenderer {
   private feel: FillFeel = "balanced";
   private rafId = 0;
   private lastTs = 0;
+  private previewRaf = 0; // scripted demo/preview sweep loop (separate from rafId)
   private reducedMotion =
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -162,6 +163,56 @@ export class BarRenderer {
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
+  }
+
+  /** Stop a running scripted demo/preview sweep, if any. */
+  stopFillSweep() {
+    if (this.previewRaf) { cancelAnimationFrame(this.previewRaf); this.previewRaf = 0; }
+  }
+
+  /** Drive a continuous demo/preview fill sweep 0→100% over the current feel's
+   *  duration (no real launch events): the fill glides smoothly while each segment
+   *  ticks "done" as the edge passes its boundary, then `onComplete` fires. The
+   *  real boot bar instead stays event-driven via markLaunched — this is only for
+   *  the scripted preview + demo overlay, where the feel sets a watchable pace.
+   *  Assumes setApps() has already built the segments. */
+  playFillSweep(onComplete: () => void) {
+    this.stopFillSweep();
+    if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+    this.launched = new Set();
+    this.launchedOrder = [];
+    this.displayed = 0;
+    this.target = 0;
+    this.bar.style.display = "";
+    this.bar.classList.remove("alldone", "fading");
+    this.paint();
+    this.writeFill();
+    const total = this.apps.length || 1;
+    const durationMs = Math.max(sweepDurationMs(this.feel), 1);
+    const smoothstep = (t: number) => t * t * (3 - 2 * t);
+    let startTs = 0;
+    let lastReached = -1;
+    const tick = (ts: number) => {
+      if (!startTs) startTs = ts;
+      const t = Math.min((ts - startTs) / durationMs, 1);
+      const p = smoothstep(t);
+      // Tick each segment "done" as the fill edge passes its right boundary.
+      const reached = Math.min(Math.floor(p * total + 1e-6), total);
+      if (reached !== lastReached) {
+        lastReached = reached;
+        for (let k = 0; k < reached; k++) {
+          const id = this.apps[k]?.id;
+          if (id && !this.launched.has(id)) { this.launched.add(id); this.launchedOrder.push(id); }
+        }
+        this.paint();
+      }
+      this.displayed = p;
+      this.target = p;
+      this.writeFill();
+      if (t < 1) { this.previewRaf = requestAnimationFrame(tick); }
+      else { this.previewRaf = 0; onComplete(); }
+    };
+    this.previewRaf = requestAnimationFrame(tick);
   }
 
   private relayout() {

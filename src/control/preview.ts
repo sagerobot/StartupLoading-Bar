@@ -18,8 +18,6 @@ export interface PreviewHandle {
 }
 
 const AUTOPLAY_KEY = "slb-preview-autoplay";
-// Delay between each simulated app "launching" in the preview cycle.
-const STEP_MS = 900;
 const PREVIEW_LINGER_SECS = 1.6;
 
 export function mountPreview(container: HTMLElement): PreviewHandle {
@@ -52,7 +50,7 @@ export function mountPreview(container: HTMLElement): PreviewHandle {
 
   /** Static representative frame: first two done, third current, rest pending. */
   function renderStaticBar() {
-    clearTimers(); removeChip();
+    clearTimers(); renderer.stopFillSweep(); removeChip();
     bar.style.display = ""; bar.classList.remove("alldone", "fading");
     renderer.setApps(PREVIEW_APPS);
     renderer.markLaunched("p1");
@@ -61,7 +59,7 @@ export function mountPreview(container: HTMLElement): PreviewHandle {
 
   /** Static end-state: hide the bar, show the themed ✓ chip immediately. */
   function showReadyStatic() {
-    clearTimers();
+    clearTimers(); renderer.stopFillSweep();
     bar.style.display = "none";
     let chip = stage.querySelector<HTMLElement>("#chip");
     if (!chip) { chip = document.createElement("div"); chip.id = "chip"; stage.appendChild(chip); }
@@ -78,21 +76,19 @@ export function mountPreview(container: HTMLElement): PreviewHandle {
   function playCycle() {
     clearTimers(); removeChip();
     bar.style.display = ""; bar.classList.remove("alldone", "fading");
-    renderer.setApps(PREVIEW_APPS); // reset all to pending
-    PREVIEW_APPS.forEach((a, i) => {
-      timers.push(window.setTimeout(() => renderer.markLaunched(a.id), (i + 1) * STEP_MS));
+    renderer.setApps(PREVIEW_APPS); // rebuild the segments; the sweep resets to 0
+    // One continuous fill sweep paced by the current feel, then the completion
+    // chip, then loop while still playing.
+    renderer.playFillSweep(() => {
+      renderer.showReady(8, PREVIEW_LINGER_SECS, () => { if (playing) playCycle(); });
     });
-    const readyAt = (PREVIEW_APPS.length + 1) * STEP_MS;
-    timers.push(window.setTimeout(() => {
-      renderer.showReady(readyAt / 1000, PREVIEW_LINGER_SECS, () => { if (playing) playCycle(); });
-    }, readyAt));
   }
 
   function setPlaying(on: boolean) {
     playing = on;
     playBtn.textContent = on ? "⏸" : "▶";
     playBtn.title = on ? "Pause" : "Play";
-    if (on) playCycle(); else { clearTimers(); }
+    if (on) playCycle(); else { renderer.stopFillSweep(); clearTimers(); }
   }
 
   function apply(id: string, ov: Record<string, string>) {
@@ -118,6 +114,9 @@ export function mountPreview(container: HTMLElement): PreviewHandle {
 
   return {
     applyTheme: apply,
-    setFeel: (feel: string) => renderer.setFeel(feel),
+    setFeel: (feel: string) => {
+      renderer.setFeel(feel);
+      if (playing) playCycle(); // restart so the new pace is visible immediately
+    },
   };
 }

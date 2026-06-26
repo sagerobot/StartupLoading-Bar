@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BarRenderer, AppView, Config } from "./engine/render";
 import { applyTheme } from "./themes/params";
-import { demoApps, runPreview } from "./demo/preview";
+import { demoApps } from "./demo/preview";
 
 /** Apply the bar's in-window vertical placement (anchor + offset) from config.
  *  The Rust side positions the WINDOW to the right monitor edge; this positions
@@ -107,10 +107,14 @@ async function runDemo(renderer: BarRenderer) {
     .then((icons) => renderer.applyIcons(icons))
     .catch((e) => console.error("[demo] icon load failed:", e));
 
-  runPreview(renderer, apps, cfg, () => {
-    getCurrentWindow()
-      .close()
-      .catch((e) => console.error("[demo] window close failed:", e));
+  // One continuous fill sweep paced by the saved feel (a demo, not real events),
+  // then the completion chip, then close the preview window.
+  renderer.playFillSweep(() => {
+    renderer.showReady(8, cfg.confirmation_linger_secs, () => {
+      getCurrentWindow()
+        .close()
+        .catch((e) => console.error("[demo] window close failed:", e));
+    });
   });
 }
 
