@@ -91,13 +91,13 @@ export function mount(panel: HTMLElement) {
     const buckets = bucketImpacts(sorted.map((e) => e.avg_impact));
     smList.innerHTML = "";
     sorted.forEach((e, i) => smList.appendChild(renderRow(e, buckets[i])));
-    loadIcons();
+    loadIcons(sorted);
   }
 
-  async function loadIcons() {
+  async function loadIcons(rendered: StartupEntry[]) {
     try {
       const icons = await invoke<Record<string, string>>("get_manager_icons", {
-        ids: entries.map((e) => e.id),
+        ids: rendered.map((e) => e.id),
       });
       for (const [id, url] of Object.entries(icons)) {
         const img = smList.querySelector<HTMLImageElement>(`img.sm-icon[data-id="${cssEscape(id)}"]`);
