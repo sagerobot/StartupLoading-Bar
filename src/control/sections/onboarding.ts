@@ -7,6 +7,41 @@ export function mountOnboarding() {
   const overlay = document.getElementById("onboarding")!;
   listen("show-onboarding", () => overlay.classList.add("show"));
 
+  const earlyBtn = document.getElementById("ob-enable-early") as HTMLButtonElement;
+  const earlyState = document.getElementById("ob-early-state")!;
+  earlyBtn.addEventListener("click", () => {
+    earlyBtn.disabled = true;
+    earlyState.textContent = "Waiting for Windows permission…";
+    invoke("set_autostart", { enable: true })
+      .then(() => pollEarlyState())
+      .catch((e) => {
+        console.error("[control] set_autostart failed:", e);
+        earlyBtn.disabled = false;
+        earlyState.textContent = "";
+      });
+  });
+
+  async function pollEarlyState() {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 800));
+      let st: { kind: string };
+      try {
+        st = await invoke<{ kind: string }>("get_autostart_status");
+      } catch (e) {
+        console.error("[control] get_autostart_status failed:", e);
+        break;
+      }
+      if (st.kind === "early") {
+        earlyState.textContent = "✓ Early launch enabled";
+        earlyBtn.hidden = true;
+        return;
+      }
+    }
+    // Declined or still pending: let them retry.
+    earlyBtn.disabled = false;
+    earlyState.textContent = "Not enabled — the bar will start late.";
+  }
+
   document.getElementById("ob-confirm")!.addEventListener("click", () => {
     const postBoot = (document.querySelector('input[name="post_boot"]:checked') as HTMLInputElement).value;
     const closeAction = (document.querySelector('input[name="close_action"]:checked') as HTMLInputElement).value;

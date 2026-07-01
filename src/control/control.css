@@ -96,6 +96,15 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .ob-group { border: none; margin: 0 0 14px; padding: 0; }
 .ob-group legend { color: var(--cc-muted); font-size: 13px; margin-bottom: 8px; padding: 0; }
 .ob-group label { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 5px 0; cursor: pointer; }
+.ob-early .ob-note {
+  font-size: 12px;
+  opacity: 0.85;
+  margin: 4px 0 8px;
+}
+.ob-early-state {
+  margin-left: 8px;
+  font-size: 12px;
+}
 .ob-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 #ob-confirm { background: var(--cc-accent); border-color: transparent; color: #06231a; }
 #ob-confirm:hover { background: #15b87e; border-color: transparent; }

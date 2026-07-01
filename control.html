@@ -52,6 +52,13 @@
             <label><input type="radio" name="close_action" value="exit" /> Close the app</label>
           </fieldset>
 
+          <fieldset class="ob-group ob-early">
+            <legend>Start early at boot (strongly recommended)</legend>
+            <p class="ob-note">For the bar to track your startup, it has to launch before your other apps. Windows will ask permission once. Skip this and the bar starts last — after everything else — and misses most of your boot.</p>
+            <button type="button" id="ob-enable-early">Enable early launch</button>
+            <span id="ob-early-state" class="ob-early-state"></span>
+          </fieldset>
+
           <div class="ob-actions">
             <button id="ob-confirm">Save</button>
           </div>
