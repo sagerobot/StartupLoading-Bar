@@ -380,7 +380,6 @@ fn apply_overrides(
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct BehaviorSettings {
     pub enabled: bool,
-    pub run_at_login: bool,
     pub confirmation_linger_secs: u64,
     pub compression_mode: String,
     pub post_boot: String,
@@ -399,7 +398,6 @@ fn norm(value: &str, allowed: &[&str], default: &str) -> String {
 /// overrides, name/hidden, and onboarded are untouched.
 pub fn apply_behavior_settings(mut cfg: Config, s: BehaviorSettings) -> Config {
     cfg.enabled = s.enabled;
-    cfg.run_at_login = s.run_at_login;
     cfg.confirmation_linger_secs = s.confirmation_linger_secs;
     cfg.compression_mode = norm(
         &s.compression_mode,
@@ -415,19 +413,51 @@ pub fn apply_behavior_settings(mut cfg: Config, s: BehaviorSettings) -> Config {
 }
 
 /// Persist the behavior + placement settings (load → apply → save). Leaves
-/// theme/customization/manager fields intact.
+/// theme/customization/manager fields intact. Autostart (`run_at_login`) is NOT
+/// handled here — it flows through `set_autostart` so there is a single code
+/// path that registers/unregisters.
 #[tauri::command]
 pub fn set_behavior_settings(settings: BehaviorSettings) -> Result<(), String> {
-    let before = Config::load();
-    let was_run_at_login = before.run_at_login;
-    let cfg = apply_behavior_settings(before, settings);
-    let run_at_login = cfg.run_at_login;
-    cfg.save().map_err(|e| e.to_string())?;
-    if run_at_login != was_run_at_login {
-        // Register/unregister the autostart entry off the main thread — schtasks /
-        // registry I/O must not block this command on Tauri's main (STA) thread.
-        std::thread::spawn(move || crate::launch::sync(run_at_login));
+    let cfg = apply_behavior_settings(Config::load(), settings);
+    cfg.save().map_err(|e| e.to_string())
+}
+
+/// Live autostart status for the Behavior panel: the persisted intent plus the
+/// real registration level ("early" | "late" | "off").
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AutostartStatus {
+    pub run_at_login: bool,
+    pub kind: String,
+}
+
+#[tauri::command]
+pub fn get_autostart_status() -> AutostartStatus {
+    AutostartStatus {
+        run_at_login: Config::load().run_at_login,
+        kind: crate::launch::status().kind().to_string(),
     }
+}
+
+/// Turn "Start with Windows" on or off. Persists `run_at_login`, then on a
+/// worker thread lays down (or removes) the Run-key baseline via `sync` and
+/// triggers the one elevated helper that creates/deletes the onlogon task.
+/// Never blocks the STA main thread on schtasks/registry/UAC.
+#[tauri::command]
+pub fn set_autostart(enable: bool) -> Result<(), String> {
+    let mut cfg = Config::load();
+    cfg.run_at_login = enable;
+    cfg.save().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        // Run-key baseline (enable) or removal (disable) — never blocks on UAC.
+        crate::launch::sync(enable);
+        // Elevated task create/delete — one UAC prompt.
+        let flag = if enable {
+            "--install-early-launch"
+        } else {
+            "--uninstall-early-launch"
+        };
+        let _ = crate::launch::relaunch_elevated(flag);
+    });
     Ok(())
 }
 
@@ -511,7 +541,6 @@ mod tests {
         let cfg = Config::default();
         let s = BehaviorSettings {
             enabled: false,
-            run_at_login: false,
             confirmation_linger_secs: 9,
             compression_mode: "always-icon-only".into(),
             post_boot: "tray".into(),
@@ -535,7 +564,6 @@ mod tests {
     fn apply_behavior_settings_rejects_unknown_enum_values() {
         let s = BehaviorSettings {
             enabled: true,
-            run_at_login: true,
             confirmation_linger_secs: 5,
             compression_mode: "bogus".into(),
             post_boot: "bogus".into(),
@@ -559,7 +587,7 @@ mod tests {
         cfg.theme = "synthwave".into();
         cfg.hidden_apps.push("c:\\a\\x.exe".into());
         let s = BehaviorSettings {
-            enabled: true, run_at_login: true, confirmation_linger_secs: 5,
+            enabled: true, confirmation_linger_secs: 5,
             compression_mode: "current-keeps-name".into(), post_boot: "show".into(),
             close_action: "minimize".into(), bar_anchor: "top".into(),
             bar_offset_px: 50, bar_bounds: "work-area".into(),

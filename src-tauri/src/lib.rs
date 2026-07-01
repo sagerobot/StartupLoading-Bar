@@ -45,6 +45,8 @@ pub fn run() {
             commands::set_manager_sort,
             commands::set_theme_overrides,
             commands::set_behavior_settings,
+            commands::get_autostart_status,
+            commands::set_autostart,
             commands::set_startup_name,
             commands::set_startup_hidden,
             commands::open_system_target,
