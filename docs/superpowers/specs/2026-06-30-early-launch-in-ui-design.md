@@ -56,8 +56,10 @@ Make early launch a first-class, default, UI-exposed behavior:
 ### 1. Setting semantics — one toggle, two real states
 
 The Behavior panel's `Run at login` checkbox is relabeled **"Start with Windows"**.
-Its checked state maps to the existing `run_at_login` config field (default is
-already `true`).
+Its checked state derives from the **live** registration (`kind !== "off"`, via
+`isAutostartOn`) rather than the persisted `run_at_login` field — live state is
+the source of truth (see §2). The `run_at_login` config (default `true`) records
+intent for boot-time reconciliation, not the checkbox.
 
 Registration has two *real* levels, queried live when the panel renders (not
 inferred from config):
