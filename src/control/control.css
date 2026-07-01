@@ -115,6 +115,18 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .sm-hide { flex: 0 0 auto; }
 .sm-row input[type="checkbox"]:disabled { opacity: 0.5; }
 .bh-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.bh-autostart-status {
+  font-size: 12px;
+  opacity: 0.8;
+  margin: 2px 0 6px 24px;
+}
+.bh-autostart-status.warn {
+  color: #ffb020;
+  opacity: 1;
+}
+.bh-enable-early {
+  margin: 0 0 8px 24px;
+}
 .bh-field { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 0; }
 .bh-label { flex: 0 0 150px; color: var(--cc-muted); font-size: 13px; }
 .bh-field label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }

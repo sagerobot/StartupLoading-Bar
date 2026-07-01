@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Config } from "../../engine/render";
+import { statusLine, type AutostartKind } from "./autostart-status";
 
 export function mount(panel: HTMLElement) {
   panel.innerHTML = `
@@ -7,7 +8,9 @@ export function mount(panel: HTMLElement) {
     <p class="muted">How the loading bar and app behave. Changes save immediately; click Preview to see placement and compression.</p>
     <div class="card">
       <label class="bh-row"><input type="checkbox" id="bh-enabled" /> <span>Show the loading bar at startup</span></label>
-      <label class="bh-row"><input type="checkbox" id="bh-run-at-login" /> <span>Run at login</span></label>
+      <label class="bh-row"><input type="checkbox" id="bh-run-at-login" /> <span>Start with Windows</span></label>
+      <div class="bh-autostart-status" id="bh-autostart-status"></div>
+      <button type="button" id="bh-enable-early" class="bh-enable-early" hidden>Enable early launch</button>
     </div>
     <div class="card">
       <div class="bh-field"><span class="bh-label">After the loading bar</span>
@@ -58,7 +61,6 @@ export function mount(panel: HTMLElement) {
   function current() {
     return {
       enabled: enabled.checked,
-      run_at_login: runAtLogin.checked,
       confirmation_linger_secs: parseInt(linger.value, 10),
       compression_mode: compression.value,
       post_boot: (panel.querySelector('input[name="bh-post-boot"]:checked') as HTMLInputElement | null)?.value ?? "show",
@@ -84,7 +86,6 @@ export function mount(panel: HTMLElement) {
   // Populate from saved config, then wire change handlers.
   invoke<Config>("get_config").then((cfg) => {
     enabled.checked = cfg.enabled;
-    runAtLogin.checked = cfg.run_at_login;
     linger.value = String(cfg.confirmation_linger_secs);
     lingerOut.textContent = `${cfg.confirmation_linger_secs}s`;
     compression.value = cfg.compression_mode;
@@ -97,10 +98,59 @@ export function mount(panel: HTMLElement) {
     const closeRadio = panel.querySelector<HTMLInputElement>(`input[name="bh-close"][value="${cfg.close_action}"]`);
     if (closeRadio) closeRadio.checked = true;
     for (const el of panel.querySelectorAll("input, select")) {
+      if (el === runAtLogin) continue;
       el.addEventListener("change", save);
       if (el instanceof HTMLInputElement && el.type === "range") el.addEventListener("input", save);
     }
   }).catch((e) => console.error("[control] get_config failed:", e));
+
+  // --- Autostart ("Start with Windows") -------------------------------------
+  interface AutostartStatus { run_at_login: boolean; kind: AutostartKind }
+  const statusEl = $("bh-autostart-status");
+  const enableBtn = $("bh-enable-early") as HTMLButtonElement;
+
+  function applyStatus(st: AutostartStatus) {
+    runAtLogin.checked = st.run_at_login;
+    const line = statusLine(st.kind);
+    statusEl.textContent = line.text;
+    statusEl.classList.toggle("warn", line.warn);
+    enableBtn.hidden = !line.showEnable;
+  }
+
+  async function refreshStatus() {
+    try {
+      applyStatus(await invoke<AutostartStatus>("get_autostart_status"));
+    } catch (e) {
+      console.error("[control] get_autostart_status failed:", e);
+    }
+  }
+
+  // After a UAC round-trip the elevated helper finishes slightly later; poll
+  // briefly until the level settles (early/off) or we give up (still late).
+  async function pollStatus() {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 800));
+      let st: AutostartStatus;
+      try {
+        st = await invoke<AutostartStatus>("get_autostart_status");
+      } catch (e) {
+        console.error("[control] get_autostart_status failed:", e);
+        return;
+      }
+      applyStatus(st);
+      if (st.kind === "early" || st.kind === "off") return;
+    }
+  }
+
+  function setAutostart(enable: boolean) {
+    invoke("set_autostart", { enable })
+      .then(() => pollStatus())
+      .catch((e) => console.error("[control] set_autostart failed:", e));
+  }
+
+  runAtLogin.addEventListener("change", () => setAutostart(runAtLogin.checked));
+  enableBtn.addEventListener("click", () => setAutostart(true));
+  refreshStatus();
 
   $("bh-preview").addEventListener("click", () => {
     invoke("preview_overlay").catch((e) => console.error("[control] preview_overlay failed:", e));
