@@ -20,6 +20,39 @@ pub fn is_registered() -> bool {
     is_run_key_registered() || is_task_registered()
 }
 
+/// Live autostart registration state: which mechanisms are currently present.
+/// `task` is the non-elevated onlogon Scheduled Task (the good, early path);
+/// `run_key` is the throttled HKCU Run-key fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct AutostartState {
+    pub task: bool,
+    pub run_key: bool,
+}
+
+impl AutostartState {
+    /// Semantic autostart level for the UI: "early" (onlogon task — first up at
+    /// boot), "late" (Run-key only — Windows throttles it so the overlay shows
+    /// up dead last), or "off" (neither).
+    pub fn kind(&self) -> &'static str {
+        if self.task {
+            "early"
+        } else if self.run_key {
+            "late"
+        } else {
+            "off"
+        }
+    }
+}
+
+/// Query the live registration state (spawns schtasks once for the task check;
+/// suppressed console via CREATE_NO_WINDOW inside `is_task_registered`).
+pub fn status() -> AutostartState {
+    AutostartState {
+        task: is_task_registered(),
+        run_key: is_run_key_registered(),
+    }
+}
+
 /// Register a logon-triggered launch entry, preferring the Task Scheduler and
 /// falling back to the HKCU Run registry key if the scheduler requires elevation.
 pub fn register() -> std::io::Result<bool> {
@@ -216,4 +249,20 @@ pub fn relaunch_elevated(flag: &str) -> std::io::Result<bool> {
     };
     // ShellExecuteW returns an HINSTANCE; a value > 32 indicates success.
     Ok(hinst.0 as isize > 32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn autostart_kind_prefers_task_then_run_key() {
+        // Task present → early, regardless of the Run-key.
+        assert_eq!(AutostartState { task: true, run_key: true }.kind(), "early");
+        assert_eq!(AutostartState { task: true, run_key: false }.kind(), "early");
+        // Only the throttled Run-key → late.
+        assert_eq!(AutostartState { task: false, run_key: true }.kind(), "late");
+        // Neither → off.
+        assert_eq!(AutostartState { task: false, run_key: false }.kind(), "off");
+    }
 }
