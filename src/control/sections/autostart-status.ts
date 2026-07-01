@@ -6,24 +6,30 @@ export interface StatusLine {
   showEnable: boolean;
 }
 
-/** UI copy + affordances for each live autostart level. The "late" wording must
- *  make the degraded experience unmistakable — the bar starts last and misses
- *  most of the boot it exists to show. */
+/** UI copy + affordances for each live autostart level. The copy is benefit-first
+ *  for the good state and makes the degraded states (late / off) unmistakable —
+ *  the bar starts last and misses most of the startup it exists to show. */
 export function statusLine(kind: AutostartKind): StatusLine {
   switch (kind) {
     case "early":
-      return { text: "✓ Starts early — first thing at boot.", warn: false, showEnable: false };
+      return {
+        text:
+          "✓ On — the bar is ready the moment your PC starts, so it can show your whole startup. This is how the app is meant to run.",
+        warn: false,
+        showEnable: false,
+      };
     case "late":
       return {
         text:
-          "⚠ Starting LATE — Windows delays this until after your other startup apps, so the bar misses most of your boot.",
+          "⚠ Running, but starting LATE. Windows holds it back until after your other apps, so the bar misses most of your startup. Click “Enable early launch” to fix it.",
         warn: true,
         showEnable: true,
       };
     case "off":
       return {
-        text: "The bar can't track startup unless it launches with Windows.",
-        warn: false,
+        text:
+          "⚠ Off — the bar can't show your startup at all. Only leave this off if you're OK with a much worse experience.",
+        warn: true,
         showEnable: false,
       };
   }

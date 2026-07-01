@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Config } from "../../engine/render";
 import { statusLine, isAutostartOn, type AutostartKind } from "./autostart-status";
+import { confirmModal } from "../confirm-modal";
 
 export function mount(panel: HTMLElement) {
   panel.innerHTML = `
@@ -9,6 +10,7 @@ export function mount(panel: HTMLElement) {
     <div class="card">
       <label class="bh-row"><input type="checkbox" id="bh-enabled" /> <span>Show the loading bar at startup</span></label>
       <label class="bh-row"><input type="checkbox" id="bh-run-at-login" /> <span>Start with Windows</span></label>
+      <div class="bh-autostart-desc">Lets the bar be ready the instant your PC starts so it can show your whole startup — the app can't really do its job otherwise.</div>
       <div class="bh-autostart-status" id="bh-autostart-status"></div>
       <button type="button" id="bh-enable-early" class="bh-enable-early" hidden>Enable early launch</button>
     </div>
@@ -150,7 +152,24 @@ export function mount(panel: HTMLElement) {
       .catch((e) => console.error("[control] set_autostart failed:", e));
   }
 
-  runAtLogin.addEventListener("change", () => setAutostart(runAtLogin.checked));
+  runAtLogin.addEventListener("change", async () => {
+    // Turning it OFF is a deliberate, informed choice — make sure the user
+    // understands it significantly degrades the app before we touch autostart.
+    if (!runAtLogin.checked) {
+      const ok = await confirmModal({
+        title: "Turn off Start with Windows?",
+        body: "The bar will start after everything else and won't be able to show most of your startup — the app will barely do its job.",
+        confirmLabel: "Turn it off",
+        cancelLabel: "Keep it on",
+        danger: true,
+      });
+      if (!ok) {
+        runAtLogin.checked = true; // snap back on; nothing persisted, no UAC
+        return;
+      }
+    }
+    setAutostart(runAtLogin.checked);
+  });
   enableBtn.addEventListener("click", () => setAutostart(true));
   refreshStatus();
 

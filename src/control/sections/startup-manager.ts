@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { bucketImpacts, formatOffset, sortEntries, type SortMode } from "./startup-manager-util";
+import { confirmModal } from "../confirm-modal";
 
 interface StartupEntry {
   id: string;
@@ -227,10 +228,15 @@ export function mount(panel: HTMLElement) {
     const turningOff = e.enabled;
     const force = e.toggle_class === "protected";
     if (force && turningOff) {
-      const okConfirm = window.confirm(
-        `"${nameOf(e)}" looks like an anti-cheat entry. Disabling it may stop games launching ` +
-        `and could risk a ban. Disable anyway?`,
-      );
+      const okConfirm = await confirmModal({
+        title: `Disable "${nameOf(e)}"?`,
+        body:
+          `"${nameOf(e)}" looks like an anti-cheat entry. Disabling it may stop games launching ` +
+          `and could risk a ban.`,
+        confirmLabel: "Disable anyway",
+        cancelLabel: "Keep it on",
+        danger: true,
+      });
       if (!okConfirm) return;
     }
     try {

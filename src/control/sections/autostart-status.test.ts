@@ -2,14 +2,14 @@ import { describe, it, expect } from "vitest";
 import { statusLine, isAutostartOn } from "./autostart-status";
 
 describe("statusLine", () => {
-  it("early: reassuring, no warning, no enable button", () => {
+  it("early: reassuring benefit-first copy, no warning, no enable button", () => {
     const s = statusLine("early");
     expect(s.warn).toBe(false);
     expect(s.showEnable).toBe(false);
-    expect(s.text).toMatch(/early/i);
+    expect(s.text).toMatch(/whole startup/i);
   });
 
-  it("late: warns loudly about missing the boot and offers enable", () => {
+  it("late: warns loudly about missing the startup and offers enable", () => {
     const s = statusLine("late");
     expect(s.warn).toBe(true);
     expect(s.showEnable).toBe(true);
@@ -17,11 +17,11 @@ describe("statusLine", () => {
     expect(s.text).toMatch(/miss/i);
   });
 
-  it("off: explains the bar can't track startup", () => {
+  it("off: warns that it's a much worse experience", () => {
     const s = statusLine("off");
-    expect(s.warn).toBe(false);
+    expect(s.warn).toBe(true);
     expect(s.showEnable).toBe(false);
-    expect(s.text).toMatch(/track startup/i);
+    expect(s.text).toMatch(/worse experience/i);
   });
 });
 
