@@ -28,3 +28,10 @@ export function statusLine(kind: AutostartKind): StatusLine {
       };
   }
 }
+
+/** The toggle is "on" whenever the app is registered to start at all — early
+ *  (onlogon task) or late (Run-key). Only "off" means no autostart. Live
+ *  registration, not persisted intent, is the source of truth for the toggle. */
+export function isAutostartOn(kind: AutostartKind): boolean {
+  return kind !== "off";
+}

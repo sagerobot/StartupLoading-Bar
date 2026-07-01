@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statusLine } from "./autostart-status";
+import { statusLine, isAutostartOn } from "./autostart-status";
 
 describe("statusLine", () => {
   it("early: reassuring, no warning, no enable button", () => {
@@ -22,5 +22,13 @@ describe("statusLine", () => {
     expect(s.warn).toBe(false);
     expect(s.showEnable).toBe(false);
     expect(s.text).toMatch(/track startup/i);
+  });
+});
+
+describe("isAutostartOn", () => {
+  it("is true for early and late, false only for off", () => {
+    expect(isAutostartOn("early")).toBe(true);
+    expect(isAutostartOn("late")).toBe(true);
+    expect(isAutostartOn("off")).toBe(false);
   });
 });

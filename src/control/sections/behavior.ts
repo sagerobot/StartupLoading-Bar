@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Config } from "../../engine/render";
-import { statusLine, type AutostartKind } from "./autostart-status";
+import { statusLine, isAutostartOn, type AutostartKind } from "./autostart-status";
 
 export function mount(panel: HTMLElement) {
   panel.innerHTML = `
@@ -110,7 +110,7 @@ export function mount(panel: HTMLElement) {
   const enableBtn = $("bh-enable-early") as HTMLButtonElement;
 
   function applyStatus(st: AutostartStatus) {
-    runAtLogin.checked = st.run_at_login;
+    runAtLogin.checked = isAutostartOn(st.kind); // live registration is the source of truth
     const line = statusLine(st.kind);
     statusEl.textContent = line.text;
     statusEl.classList.toggle("warn", line.warn);
@@ -125,9 +125,11 @@ export function mount(panel: HTMLElement) {
     }
   }
 
-  // After a UAC round-trip the elevated helper finishes slightly later; poll
-  // briefly until the level settles (early/off) or we give up (still late).
-  async function pollStatus() {
+  // Poll toward the level the user asked for: "early" when enabling, "off" when
+  // disabling. Keying off the *target* avoids terminating on a transient reading
+  // (e.g. the task still present on the first poll while the user is still at the
+  // UAC prompt during a disable).
+  async function pollStatus(target: "early" | "off") {
     for (let i = 0; i < 6; i++) {
       await new Promise((r) => setTimeout(r, 800));
       let st: AutostartStatus;
@@ -138,13 +140,13 @@ export function mount(panel: HTMLElement) {
         return;
       }
       applyStatus(st);
-      if (st.kind === "early" || st.kind === "off") return;
+      if (st.kind === target) return;
     }
   }
 
   function setAutostart(enable: boolean) {
     invoke("set_autostart", { enable })
-      .then(() => pollStatus())
+      .then(() => pollStatus(enable ? "early" : "off"))
       .catch((e) => console.error("[control] set_autostart failed:", e));
   }
 

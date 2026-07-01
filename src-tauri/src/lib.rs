@@ -80,7 +80,19 @@ pub fn run() {
             // task scan never block window creation.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let cfg = crate::config::Config::load();
+                let mut cfg = crate::config::Config::load();
+                // Live registration is the source of truth. If the onlogon task is
+                // present, the app IS starting with Windows regardless of what config
+                // last recorded — a disable whose UAC was declined (task deletion needs
+                // elevation) can leave the task while config said "off". Force intent
+                // back on so we neither lie in the UI nor fight the task next boot.
+                // (Only correct task-present → on; do NOT flip to off when nothing is
+                // registered yet, or we'd kill the default-on intent before sync lays
+                // the Run-key baseline.)
+                if crate::launch::status().task && !cfg.run_at_login {
+                    cfg.run_at_login = true;
+                    let _ = cfg.save();
+                }
                 crate::launch::sync(cfg.run_at_login);
 
                 if !cfg.enabled {

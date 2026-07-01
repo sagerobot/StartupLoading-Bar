@@ -94,9 +94,20 @@ the boot it exists to show.
 1. Trigger **one UAC** via `relaunch_elevated("--uninstall-early-launch")` to
    delete the task (task deletion also requires elevation).
 2. Persist `run_at_login = false` and call `sync(false)`, removing the Run-key.
-3. Poll status → "off". If the user declined the disable UAC, the task remains,
-   the poll detects no change, and the UI shows a toast ("Couldn't disable —
-   permission declined") and leaves the toggle on.
+   This persisted write is **optimistic, not authoritative** — live registration
+   (the queried `kind`) is the source of truth for what the UI shows, not this
+   stored intent.
+3. Poll status, keyed off the **target direction** ("off" for disable, "early"
+   for enable) rather than "any settled state," so a disable doesn't terminate
+   early on the first poll reading "early" while the task hasn't been deleted
+   yet (e.g. the user is still at the UAC prompt). Both the toggle's checked
+   state and the status line are re-derived from the live `kind` on every poll
+   tick via `applyStatus`, never from the persisted `run_at_login` value. If the
+   user declined the disable UAC, the task remains, the poll never reaches
+   "off," and the UI shows the still-live Early state (see §5). Boot-time
+   reconciliation (`lib.rs`) additionally forces `run_at_login` back to `true`
+   whenever the onlogon task is still present, so persisted config can never
+   drift out of agreement with the live task across a restart.
 
 **"Enable early launch" button** (shown only in the Late state): performs the
 enable step's UAC call. This is the settings backup path for users who skipped or
@@ -148,8 +159,13 @@ Add a prominent block to the existing first-run onboarding overlay
 
 - **UAC declined on enable** → Run-key baseline still provides (late) autostart;
   status shows the warning + retry button. The user is never left with nothing.
-- **UAC declined on disable** → task remains; poll detects no change → toast and
-  the toggle stays on.
+- **UAC declined on disable** → task remains; poll never reaches the "off"
+  target, so there is no toast — instead the checkbox and status line simply
+  re-derive from the live `kind` (still "early"), and the UI self-corrects back
+  to the on state on the very next poll tick / `applyStatus` call. The next
+  boot's reconciliation step forces persisted `run_at_login` back to `true` to
+  match the still-present task, so config never disagrees with reality across
+  a restart.
 - **Dev vs installed exe** → the task's target is `current_exe()`, so it points at
   whichever exe requested it, matching existing `sync()` behavior. On the
   installed build this is correct.
