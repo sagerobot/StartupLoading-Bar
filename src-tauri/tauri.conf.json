@@ -15,6 +15,7 @@
     "windows": [
       {
         "label": "overlay",
+        "title": "Startup Loading Bar",
         "url": "index.html",
         "transparent": true,
         "decorations": false,

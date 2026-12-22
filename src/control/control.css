@@ -78,7 +78,8 @@ button:hover { background: #2b3543; border-color: var(--cc-accent); }
 .row-label { color: var(--cc-muted); font-size: 13px; }
 .theme-buttons { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 button.active { background: var(--cc-accent); border-color: transparent; color: #06231a; }
-button.active:hover { background: #15b87e; border-color: transparent; }
+button.active:hover { background: var(--cc-accent); border-color: transparent; }
+.nav-item.active:hover { background: var(--cc-surface); border-color: var(--cc-border); }
 .ob-overlay {
   position: fixed; inset: 0; display: none; z-index: 200; /* above titlebar/winctrls/grips */
   align-items: center; justify-content: center;
@@ -107,7 +108,7 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 }
 .ob-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 #ob-confirm { background: var(--cc-accent); border-color: transparent; color: #06231a; }
-#ob-confirm:hover { background: #15b87e; border-color: transparent; }
+#ob-confirm:hover { border-color: transparent; filter: brightness(1.1); }
 .customize { margin-top: 12px; border-top: 1px solid var(--cc-border); padding-top: 12px; }
 .cust-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
 .cust-row > label { flex: 0 0 130px; color: var(--cc-muted); font-size: 13px; }
@@ -115,14 +116,6 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .cust-control input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--cc-border); border-radius: 6px; background: none; cursor: pointer; }
 .cust-control input[type="range"] { width: 130px; }
 .cust-out { color: var(--cc-text); font-size: 12px; min-width: 38px; }
-.sm-override { display: flex; align-items: center; gap: 8px; color: var(--cc-muted); font-size: 13px; margin: 4px 0 12px; }
-.sm-list { display: flex; flex-direction: column; gap: 6px; }
-.sm-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--cc-border); border-radius: 9px; }
-.sm-row.sm-hidden { opacity: 0.55; }
-.sm-name { flex: 1 1 auto; min-width: 0; background: #232b37; color: var(--cc-text); border: 1px solid var(--cc-border); border-radius: 9px; padding: 6px 8px; font: 600 13px "Segoe UI", system-ui, sans-serif; }
-.sm-meta { flex: 0 0 auto; color: var(--cc-muted); font-size: 12px; }
-.sm-hide { flex: 0 0 auto; }
-.sm-row input[type="checkbox"]:disabled { opacity: 0.5; }
 .bh-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
 /* Themed confirm dialog (replaces native confirm()) — centered on the window. */
 .cm-overlay {
@@ -156,7 +149,7 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 }
 .cm-cancel:hover { border-color: var(--cc-muted); }
 .cm-confirm { background: var(--cc-accent); border-color: transparent; color: #06231a; }
-.cm-confirm:hover { background: #15b87e; }
+.cm-confirm:hover { background: var(--cc-accent); filter: brightness(1.1); }
 .cm-danger { background: #e5484d; border-color: transparent; color: #fff; }
 .cm-danger:hover { background: #f0595e; }
 
@@ -219,7 +212,8 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .tp-segbtn:hover { background: var(--cc-surface); }
 #feel-seg { margin-left: 4px; }
 
-/* ---- Startup Manager v2 ---- */
+/* ---- Startup Manager ---- */
+.sm-list { display: flex; flex-direction: column; }
 .sm-sort { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
 .sm-sort-label { font-size: 12px; color: var(--muted, #8b90a0); }
 .sm-chip { font-size: 12px; padding: 4px 11px; border-radius: 20px; background: #1b1d23;
@@ -239,7 +233,7 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .sm-row:hover .sm-pencil { opacity: 0.8; }
 .sm-name-input { background: #0f1014; border: 1px solid #3858e0; border-radius: 6px; color: #fff;
   font-size: 14px; padding: 3px 7px; }
-.sm-ok { width: 24px; height: 24px; border-radius: 6px; background: #3858e0; color: #fff;
+.sm-ok { width: 24px; height: 24px; padding: 0; border-radius: 6px; background: #3858e0; color: #fff;
   border: 0; cursor: pointer; }
 .sm-time { font-size: 13px; color: #aeb3c2; font-variant-numeric: tabular-nums; flex: 0 0 auto;
   min-width: 34px; text-align: right; }
@@ -254,7 +248,7 @@ button.active:hover { background: #15b87e; border-color: transparent; }
 .sm-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: 0 0 auto; }
 .sm-cap { font-size: 10px; letter-spacing: 0.03em; color: #7d8294; text-transform: uppercase; }
 .sm-cap.lockc { color: #c08a4a; }
-.sm-eye { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+.sm-eye { width: 30px; height: 30px; padding: 0; border-radius: 8px; display: grid; place-items: center;
   font-size: 15px; background: #23262e; border: 1px solid #2c2f37; color: #cfd3df; cursor: pointer; }
 .sm-eye.hidden { color: #6b7080; background: #191b20; }
 .sm-switch { width: 40px; height: 23px; border-radius: 13px; background: #3a3d46; border: 0;

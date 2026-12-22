@@ -30,7 +30,7 @@ pub struct ManagedEntry {
 /// A program we expect to launch at login.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExpectedApp {
-    /// Stable identity: normalized (lowercased) exe path.
+    /// Stable identity derived from the exe path.
     /// CONTRACT: must equal `naming::stable_id(exe_path)` — `monitor::match_running`
     /// relies on this to match a running process's path to an expected app.
     pub id: String,

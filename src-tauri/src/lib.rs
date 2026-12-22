@@ -18,10 +18,10 @@ pub fn run() {
     // doesn't slow the desktop coming up.
     crate::launch::lower_priority();
 
-    // Control mode: if another instance is already resident, tell it to show its
-    // dashboard and exit; otherwise we hold the singleton and become resident.
-    let is_control = std::env::args().any(|a| a == "--control");
-    if is_control && !crate::control::acquire_singleton() {
+    // One instance per session: if the app is already running, tell it to show its
+    // dashboard and exit. This covers the installer's own shortcut, which starts
+    // the app without `--control`.
+    if !crate::control::acquire_singleton() {
         crate::control::signal_show();
         return;
     }
@@ -29,14 +29,14 @@ pub fn run() {
     tauri::Builder::default()
         // NOTE: tauri-plugin-single-instance removed — on the fast release
         // startup path it raced and exited the process (code 0) before the
-        // overlay rendered. The overlay is ephemeral, click-through, and (with
-        // early launch) started only by the logon Scheduled Task, so
-        // single-instance protection isn't needed.
+        // overlay rendered. acquire_singleton above does the job instead.
         .plugin(tauri_plugin_opener::init())
         .manage(commands::AppPaths::default())
         .manage(commands::ManagerPaths::default())
+        .manage(commands::MonitorState::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_startup_apps,
+            commands::get_monitor_state,
             commands::get_icons,
             commands::get_manager_icons,
             commands::get_config,
@@ -65,6 +65,10 @@ pub fn run() {
                 return Ok(());
             }
 
+            // Listen for a show-signal so a second launch (e.g. the Start Menu
+            // shortcut) focuses THIS instance.
+            crate::control::spawn_show_waiter(app.handle().clone());
+
             // Show the overlay window ASAP; positioning is shared with the
             // preview command (commands::position_and_show_overlay).
             let bar_enabled = crate::config::Config::load().enabled;
@@ -89,15 +93,20 @@ pub fn run() {
                 // (Only correct task-present → on; do NOT flip to off when nothing is
                 // registered yet, or we'd kill the default-on intent before sync lays
                 // the Run-key baseline.)
-                if crate::launch::status().task && !cfg.run_at_login {
-                    cfg.run_at_login = true;
-                    let _ = cfg.save();
+                // Skipped under `tauri dev`: that exe needs the dev server, so
+                // registering it for logon would leave a broken overlay.
+                if !tauri::is_dev() {
+                    if crate::launch::status().task && !cfg.run_at_login {
+                        cfg.run_at_login = true;
+                        let _ = crate::config::Config::update(|c| c.run_at_login = true);
+                    }
+                    crate::launch::sync(cfg.run_at_login);
                 }
-                crate::launch::sync(cfg.run_at_login);
 
                 if !cfg.enabled {
                     // Loading bar disabled: stay resident for the tray, but don't
                     // enumerate apps, run the monitor, or record boot history.
+                    crate::commands::leave_overlay(&handle, &cfg);
                     return;
                 }
 
@@ -105,30 +114,33 @@ pub fn run() {
                 let ids: Vec<String> = candidates.iter().map(|a| a.id.clone()).collect();
 
                 let mut history = crate::history::BootHistory::load();
-                let confirmed = history.classify(&ids).confirmed;
+                let mut confirmed = history.classify(&ids).confirmed;
+                // Don't hold a visibly full bar for an app the user hid from it.
+                confirmed.retain(|id| !cfg.hidden_apps.contains(id));
+
+                // Opening the app by hand later in the day is not a startup;
+                // learning from it would skew the order, times and "usual".
+                let is_startup = crate::monitor::measure::is_startup_run();
 
                 let outcome = crate::monitor::run(
                     &candidates,
                     confirmed,
-                    crate::monitor::MonitorConfig::default(),
+                    crate::monitor::MonitorConfig {
+                        usual_secs: if is_startup { history.usual_ready_secs() } else { None },
+                        watch_late: is_startup,
+                        ..Default::default()
+                    },
                     |ev| {
+                        handle.state::<commands::MonitorState>().record(&ev);
                         let _ = handle.emit("monitor-event", &ev);
                     },
                 );
 
-                history.record_boot(&ids, &outcome.order);
-                history.record_measurements(&outcome.start_offsets, &outcome.impact_scores);
-                let _ = history.save();
-            });
-
-            // Off the critical path: claim the singleton and listen for a
-            // show-signal so the Start Menu shortcut focuses THIS instance
-            // instead of starting a second one. (Cheap CreateMutexW — not the
-            // single-instance plugin, so it never exits the process.)
-            let signal_handle = app.handle().clone();
-            std::thread::spawn(move || {
-                if crate::control::acquire_singleton() {
-                    crate::control::spawn_show_waiter(signal_handle);
+                if is_startup {
+                    history.record_boot(&ids, &outcome.order);
+                    history.record_measurements(&outcome.start_offsets, &outcome.impact_scores);
+                    history.record_ready(outcome.elapsed_secs as u32);
+                    let _ = history.save();
                 }
             });
 

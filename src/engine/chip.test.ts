@@ -22,4 +22,17 @@ describe("showReady chip placement", () => {
     expect(chip).not.toBeNull();
     expect(chip.parentElement).toBe(container); // not document.body
   });
+
+  it("compares with the usual time only once one is known", () => {
+    const bar = document.createElement("div");
+    document.body.appendChild(bar);
+    const r = new BarRenderer(bar);
+    r.setApps([{ id: "a", name: "A", provisional: false }]);
+    r.showReady(42, 1, () => {}, 48);
+    vi.advanceTimersByTime(1500);
+    expect(document.getElementById("chip")!.textContent).toBe("✓ Ready (took 42s, usually 48s)");
+    r.showReady(42, 1, () => {});
+    vi.advanceTimersByTime(1500);
+    expect(document.getElementById("chip")!.textContent).toBe("✓ Ready (took 42s)");
+  });
 });

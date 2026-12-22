@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::detector::cmdline::expand_env;
-use crate::detector::naming::{display_name, stable_id};
+use crate::detector::naming::{friendly_name, stable_id};
 use crate::detector::types::{ExpectedApp, StartupSource};
 
 /// Per-user and common (all-users) startup folders.
@@ -54,72 +54,81 @@ fn resolve_lnk(path: &Path) -> Option<String> {
         }
     }
 
-    // relative_path() returns &Option<String>; clone to obtain Option<String>.
-    link.relative_path().clone()
+    // The stored relative path is relative to the shortcut itself.
+    let relative = path.parent()?.join(link.relative_path().as_ref()?);
+    Some(std::path::absolute(relative).ok()?.to_string_lossy().into_owned())
 }
 
 /// Startup-folder entries (user + common) for the manager, with enabled state
-/// from StartupApproved\StartupFolder (value name = the file name).
+/// from StartupApproved\StartupFolder (value name = the file name). Windows
+/// records the per-user folder's state under HKCU and the common folder's under
+/// HKLM.
 pub fn read_startup_folder_entries() -> Vec<crate::detector::types::ManagedEntry> {
-    use crate::detector::types::ManagedEntry;
-    let disabled = crate::detector::registry::read_disabled_names(
-        winreg::enums::HKEY_CURRENT_USER,
-        crate::detector::registry::SA_STARTUP_FOLDER,
-    );
     let mut out = Vec::new();
     for (dir, common) in startup_dirs() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
+        let disabled = crate::detector::registry::read_disabled_names(
+            if common {
+                winreg::enums::HKEY_LOCAL_MACHINE
+            } else {
+                winreg::enums::HKEY_CURRENT_USER
+            },
+            crate::detector::registry::SA_STARTUP_FOLDER,
+        );
+        out.extend(folder_entries(&dir, common, &disabled));
+    }
+    out
+}
+
+/// The `.exe`-resolving entries of one startup folder. `disabled` holds the
+/// lowercased file names Windows has switched off.
+fn folder_entries(
+    dir: &Path,
+    common: bool,
+    disabled: &std::collections::HashSet<String>,
+) -> Vec<crate::detector::types::ManagedEntry> {
+    use crate::detector::types::ManagedEntry;
+    let mut out = Vec::new();
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return out,
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let file_name = match p.file_name().and_then(|s| s.to_str()) {
+            Some(n) => n.to_string(),
+            None => continue,
         };
-        for entry in entries.flatten() {
-            let p = entry.path();
-            let file_name = match p.file_name().and_then(|s| s.to_str()) {
-                Some(n) => n.to_string(),
-                None => continue,
-            };
-            if let Some(exe) = resolve_entry(&p) {
-                if !crate::detector::cmdline::path_is_exe(&exe) {
-                    continue;
-                }
-                let enabled = !disabled.contains(&file_name.to_ascii_lowercase());
-                out.push(ManagedEntry {
-                    id: stable_id(&exe),
-                    detected_name: display_name(&exe),
-                    exe_path: exe,
-                    source: StartupSource::StartupFolder { common },
-                    entry_key: Some(file_name),
-                    enabled,
-                });
+        if let Some(exe) = resolve_entry(&p) {
+            if !crate::detector::cmdline::path_is_exe(&exe) {
+                continue;
             }
+            let enabled = !disabled.contains(&file_name.to_ascii_lowercase());
+            let shortcut = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            out.push(ManagedEntry {
+                id: stable_id(&exe),
+                detected_name: friendly_name(&exe, shortcut),
+                exe_path: exe,
+                source: StartupSource::StartupFolder { common },
+                entry_key: Some(file_name),
+                enabled,
+            });
         }
     }
     out
 }
 
+/// Startup-folder apps that will actually launch (disabled ones never do).
 pub fn read_startup_folders() -> Vec<ExpectedApp> {
-    let mut out = Vec::new();
-    for (dir, common) in startup_dirs() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if let Some(exe) = resolve_entry(&p) {
-                if !crate::detector::cmdline::path_is_exe(&exe) {
-                    continue;
-                }
-                out.push(ExpectedApp {
-                    id: stable_id(&exe),
-                    name: display_name(&exe),
-                    exe_path: exe,
-                    source: StartupSource::StartupFolder { common },
-                });
-            }
-        }
-    }
-    out
+    read_startup_folder_entries()
+        .into_iter()
+        .filter(|e| e.enabled)
+        .map(|e| ExpectedApp {
+            id: e.id,
+            name: e.detected_name,
+            exe_path: e.exe_path,
+            source: e.source,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -135,6 +144,22 @@ mod tests {
             assert!(!a.id.is_empty());
             assert!(a.exe_path.to_lowercase().ends_with(".exe"));
         }
+    }
+
+    #[test]
+    fn disabled_folder_entries_are_reported_as_disabled() {
+        let dir = std::env::temp_dir().join(format!("slb_sf_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("On.exe"), b"x").unwrap();
+        fs::write(dir.join("Off.exe"), b"x").unwrap();
+        let disabled = ["off.exe".to_string()].into_iter().collect();
+        let entries = folder_entries(&dir, true, &disabled);
+        let enabled = |n: &str| {
+            entries.iter().find(|e| e.entry_key.as_deref() == Some(n)).unwrap().enabled
+        };
+        assert!(enabled("On.exe"));
+        assert!(!enabled("Off.exe"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Integration test: create a real .lnk shortcut pointing to notepad.exe via

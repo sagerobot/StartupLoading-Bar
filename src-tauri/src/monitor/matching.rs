@@ -38,7 +38,8 @@ pub fn match_running(expected: &[ExpectedApp], running_exe: &str) -> Option<Stri
     let running_norm = running_exe.trim().to_lowercase();
 
     // 1) Exact full-path match.
-    if let Some(a) = expected.iter().find(|a| a.id == running_norm) {
+    let running_id = crate::detector::naming::stable_id(running_exe);
+    if let Some(a) = expected.iter().find(|a| a.id == running_id) {
         return Some(a.id.clone());
     }
 

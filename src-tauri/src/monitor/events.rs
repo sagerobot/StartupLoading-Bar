@@ -5,5 +5,6 @@ use serde::Serialize;
 pub enum MonitorEvent {
     AppLaunched { id: String },
     Progress { done: usize, total: usize },
-    Ready { elapsed_secs: u64 },
+    /// `usual_secs` is the typical time over recent startups, once known.
+    Ready { elapsed_secs: u64, usual_secs: Option<u32> },
 }

@@ -11,7 +11,9 @@ use crate::config::Config;
 use crate::detector::types::{ManagedEntry, StartupSource};
 
 /// Anti-cheat / kernel-protected entries that must never be toggled without an
-/// explicit, deliberate override (case-insensitive substring match on name+path).
+/// explicit, deliberate override (case-insensitive match on name+path, only at
+/// the start of a word so "eac" doesn't lock Peace.exe and "riot" doesn't lock
+/// Patriot software).
 const PROTECTED_TOKENS: &[&str] = &[
     "vanguard", "vgtray", "vgc", "riot", "easyanticheat", "eac", "battleye",
     "beservice", "faceit",
@@ -27,7 +29,10 @@ pub(crate) fn startup_approved_blob(on: bool) -> [u8; 12] {
 /// True if the entry looks like an anti-cheat / kernel-protected component.
 pub(crate) fn is_protected(name: &str, exe_path: &str) -> bool {
     let hay = format!("{} {}", name, exe_path).to_lowercase();
-    PROTECTED_TOKENS.iter().any(|t| hay.contains(t))
+    PROTECTED_TOKENS.iter().any(|t| {
+        hay.match_indices(t)
+            .any(|(i, _)| !hay[..i].ends_with(|c: char| c.is_alphanumeric()))
+    })
 }
 
 /// Classify an entry. Precedence: admin (not user-scope → needs elevation) →
@@ -140,6 +145,11 @@ pub(crate) fn merge_by_id(raws: Vec<ManagedEntry>, cfg: &Config) -> Vec<StartupE
                 avg_impact: None,
             }
         });
+        // Different entries can share an exe (two pythonw scripts, two web apps)
+        // and are switched together, so the row has to name all of them.
+        if !row.detected_name.split(" + ").any(|n| n == r.detected_name) {
+            row.detected_name = format!("{} + {}", row.detected_name, r.detected_name);
+        }
         row.enabled |= r.enabled;
         if class == "admin" {
             // This source can't be toggled by user-scope writes; flag the id as locked.
@@ -182,7 +192,7 @@ pub(crate) fn attach_history(row: &mut StartupEntry, hist: &crate::history::Boot
 
 /// Gather all manageable autostart entries (Run + Startup folders + scheduled
 /// logon tasks), deduped by id, with overrides and toggle class applied.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_startup_entries(
     manager_paths: tauri::State<crate::commands::ManagerPaths>,
 ) -> Vec<StartupEntry> {
@@ -199,6 +209,8 @@ pub fn list_startup_entries(
             enabled: true,
         });
     }
+    // Our own entry is managed by Behavior > Start with Windows.
+    raws.retain(|r| !crate::detector::relevance::is_self(&r.exe_path));
     let mut rows = merge_by_id(raws, &cfg);
     let hist = crate::history::BootHistory::load();
     for row in &mut rows {
@@ -281,6 +293,29 @@ mod tests {
         assert!(is_protected("BEService", r"C:\x\BEService.exe"));
         assert!(!is_protected("Spotify", r"C:\Spotify\Spotify.exe"));
         assert!(!is_protected("Discord", r"C:\Discord\Discord.exe"));
+    }
+
+    #[test]
+    fn protected_tokens_only_match_at_word_starts() {
+        assert!(!is_protected("Peace", r"C:\Program Files\EqualizerAPO\config\Peace.exe"));
+        assert!(!is_protected("Viper", r"C:\Program Files\Patriot\Viper RGB\Viper.exe"));
+        assert!(is_protected("RiotClientServices", r"C:\Riot Games\Riot Client\RiotClientServices.exe"));
+        assert!(is_protected("EACLauncher", r"C:\Game\EACLauncher.exe"));
+    }
+
+    #[test]
+    fn merge_names_every_entry_a_shared_exe_row_would_toggle() {
+        let entry = |name: &str| ManagedEntry {
+            id: r"c:\py\pythonw.exe".into(),
+            detected_name: name.into(),
+            exe_path: r"C:\Py\pythonw.exe".into(),
+            source: StartupSource::RegistryRun { hive: "HKCU".into(), wow64: false },
+            entry_key: Some(name.into()),
+            enabled: true,
+        };
+        let rows = merge_by_id(vec![entry("Backup"), entry("Logger"), entry("Backup")], &Config::default());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].detected_name, "Backup + Logger");
     }
 
     #[test]

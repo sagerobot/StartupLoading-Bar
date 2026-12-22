@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { bucketImpacts, formatOffset, sortEntries, type SortMode } from "./startup-manager-util";
 import { confirmModal } from "../confirm-modal";
+import { icon as svgIcon } from "../icons";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 interface StartupEntry {
   id: string;
@@ -91,6 +93,13 @@ export function mount(panel: HTMLElement) {
     }));
     const buckets = bucketImpacts(sorted.map((e) => e.avg_impact));
     smList.innerHTML = "";
+    if (!sorted.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "Nothing is set to start with Windows.";
+      smList.appendChild(empty);
+      return;
+    }
     sorted.forEach((e, i) => smList.appendChild(renderRow(e, buckets[i])));
     loadIcons(sorted);
   }
@@ -125,6 +134,7 @@ export function mount(panel: HTMLElement) {
     const nameText = document.createElement("span");
     nameText.className = "sm-name";
     nameText.textContent = nameOf(e);
+    nameText.title = `${e.exe_path}\nStarted by: ${e.source_label}`;
     const pencil = document.createElement("button");
     pencil.type = "button";
     pencil.className = "sm-pencil";
@@ -139,7 +149,7 @@ export function mount(panel: HTMLElement) {
     if (e.avg_start_offset != null) {
       time.textContent = formatOffset(e.avg_start_offset);
       if (e.recent_start_offsets.length) {
-        time.title = "Recent: " + e.recent_start_offsets.map((s) => `${s}s`).join(" · ");
+        time.title = "Average time after sign-in. Recent: " + e.recent_start_offsets.map((s) => `${s}s`).join(" · ");
       }
     }
 
@@ -159,6 +169,27 @@ export function mount(panel: HTMLElement) {
       lab.textContent = bucket.label === "med" ? "MED" : bucket.label.toUpperCase();
       imp.append(bar, lab);
     }
+
+    // Folder = "what is this?": show the exe in Explorer.
+    const folderCell = document.createElement("div");
+    folderCell.className = "sm-cell";
+    const folder = document.createElement("button");
+    folder.type = "button";
+    folder.className = "sm-eye";
+    folder.title = `Show in folder\n${e.exe_path}`;
+    folder.setAttribute("aria-label", `Show ${nameOf(e)} in its folder`);
+    folder.append(svgIcon("folder"));
+    const folderCap = document.createElement("span");
+    folderCap.className = "sm-cap";
+    folderCap.textContent = "folder";
+    folder.addEventListener("click", () => {
+      revealItemInDir(e.exe_path).catch((err) => {
+        console.error("[control] revealItemInDir failed:", err);
+        folderCap.textContent = "missing"; // leftover entry of a removed app
+        folder.disabled = true;
+      });
+    });
+    folderCell.append(folder, folderCap);
 
     // Eye = show on bar (cosmetic). Works on every row.
     const eyeCell = document.createElement("div");
@@ -195,7 +226,7 @@ export function mount(panel: HTMLElement) {
     swCap.textContent = locked ? `🔒 ${reasonFor(e.toggle_class)}` : "at startup";
     swCell.append(sw, swCap);
 
-    row.append(icon, nameWrap, time, imp, eyeCell, swCell);
+    row.append(icon, nameWrap, time, imp, folderCell, eyeCell, swCell);
     return row;
   }
 

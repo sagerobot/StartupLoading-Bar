@@ -4,6 +4,16 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 const WINDOW: usize = 5;
+/// Startups needed before "usual" means anything.
+const MIN_READY_SAMPLES: usize = 3;
+
+/// Append to a rolling window of the last `WINDOW` values.
+fn push_capped<T>(buf: &mut Vec<T>, v: T) {
+    buf.push(v);
+    if buf.len() > WINDOW {
+        buf.drain(0..buf.len() - WINDOW);
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct EntryHistory {
@@ -15,7 +25,7 @@ pub struct EntryHistory {
     /// startup order so the bar starts apps near their eventual positions.
     #[serde(default)]
     pub launch_ranks: Vec<u32>,
-    /// Rolling window of "seconds after boot" this entry's process appeared.
+    /// Rolling window of "seconds after sign-in" this entry's process appeared.
     #[serde(default)]
     pub start_offsets: Vec<u32>,
     /// Rolling window of this entry's relative startup impact score.
@@ -24,7 +34,7 @@ pub struct EntryHistory {
 }
 
 impl EntryHistory {
-    /// Mean "seconds into boot" over the window, rounded; None if no samples.
+    /// Mean seconds after sign-in over the window, rounded; None if no samples.
     pub fn avg_start_offset(&self) -> Option<u32> {
         if self.start_offsets.is_empty() {
             return None;
@@ -46,6 +56,9 @@ impl EntryHistory {
 pub struct BootHistory {
     pub boot_counter: u64,
     pub entries: HashMap<String, EntryHistory>,
+    /// Rolling window of how long the bar took to reach Ready, in seconds.
+    #[serde(default)]
+    pub ready_secs: Vec<u32>,
 }
 
 /// Partition of candidate ids by launch reliability.
@@ -67,10 +80,32 @@ impl BootHistory {
     }
 
     pub fn load_from(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
+        let mut history: Self = match std::fs::read_to_string(path) {
             Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
             Err(_) => Self::default(),
+        };
+        // Ids saved by an older version may include a versioned folder.
+        history.entries = history
+            .entries
+            .into_iter()
+            .map(|(id, e)| (crate::detector::naming::stable_id(&id), e))
+            .collect();
+        history
+    }
+
+    /// Record how long this startup took to reach Ready.
+    pub fn record_ready(&mut self, secs: u32) {
+        push_capped(&mut self.ready_secs, secs);
+    }
+
+    /// Median time to Ready over recent startups; None until a few are recorded.
+    pub fn usual_ready_secs(&self) -> Option<u32> {
+        if self.ready_secs.len() < MIN_READY_SAMPLES {
+            return None;
         }
+        let mut sorted = self.ready_secs.clone();
+        sorted.sort_unstable();
+        Some(sorted[sorted.len() / 2])
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -78,11 +113,8 @@ impl BootHistory {
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let s = serde_json::to_string_pretty(self).expect("history serializes");
-        std::fs::write(path, s)
+        crate::config::write_atomic(path, &s)
     }
 
     /// Confirmed = launched in the most recent recorded boot, OR in >=2 of the
@@ -120,17 +152,9 @@ impl BootHistory {
         let present: HashSet<&String> = candidate_ids.iter().collect();
         for id in candidate_ids {
             let e = self.entries.entry(id.clone()).or_default();
-            e.recent.push(rank_of.contains_key(id));
-            if e.recent.len() > WINDOW {
-                let excess = e.recent.len() - WINDOW;
-                e.recent.drain(0..excess);
-            }
+            push_capped(&mut e.recent, rank_of.contains_key(id));
             if let Some(&r) = rank_of.get(id) {
-                e.launch_ranks.push(r);
-                if e.launch_ranks.len() > WINDOW {
-                    let excess = e.launch_ranks.len() - WINDOW;
-                    e.launch_ranks.drain(0..excess);
-                }
+                push_capped(&mut e.launch_ranks, r);
             }
             e.last_present_boot = self.boot_counter;
         }
@@ -138,7 +162,7 @@ impl BootHistory {
         self.entries.retain(|id, _| present.contains(id));
     }
 
-    /// Append this boot's per-app measurements (seconds-into-boot and impact
+    /// Append this boot's per-app measurements (seconds after sign-in and impact
     /// score) to each present id's rolling window, trimming to `WINDOW`. Only
     /// ids appearing in the maps are touched (mirrors `launch_ranks`: samples,
     /// not boots). Call after `record_boot`.
@@ -147,18 +171,11 @@ impl BootHistory {
         start_offsets: &HashMap<String, u32>,
         impact_scores: &HashMap<String, f64>,
     ) {
-        fn push_cap<T: Copy>(buf: &mut Vec<T>, v: T) {
-            buf.push(v);
-            if buf.len() > WINDOW {
-                let excess = buf.len() - WINDOW;
-                buf.drain(0..excess);
-            }
-        }
         for (id, &off) in start_offsets {
-            push_cap(&mut self.entries.entry(id.clone()).or_default().start_offsets, off);
+            push_capped(&mut self.entries.entry(id.clone()).or_default().start_offsets, off);
         }
         for (id, &imp) in impact_scores {
-            push_cap(&mut self.entries.entry(id.clone()).or_default().impact_scores, imp);
+            push_capped(&mut self.entries.entry(id.clone()).or_default().impact_scores, imp);
         }
     }
 
@@ -248,6 +265,18 @@ mod tests {
         assert_eq!(back.boot_counter, h.boot_counter);
         assert!(back.entries.contains_key("a"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn usual_ready_time_needs_samples_and_shrugs_off_one_slow_startup() {
+        let mut h = BootHistory::default();
+        h.record_ready(40);
+        h.record_ready(150); // Windows Update day
+        assert_eq!(h.usual_ready_secs(), None);
+        h.record_ready(44);
+        assert_eq!(h.usual_ready_secs(), Some(44));
+        for _ in 0..5 { h.record_ready(20); }
+        assert_eq!(h.usual_ready_secs(), Some(20));
     }
 
     #[test]

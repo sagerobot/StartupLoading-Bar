@@ -85,8 +85,9 @@ export class BarRenderer {
   }
 
   /** Completion sequence: sweep remaining apps into the cluster, pulse, fade the
-   *  bar, then show the "Ready" chip which auto-dismisses after `lingerSecs`. */
-  showReady(elapsedSecs: number, lingerSecs: number, onDismiss: () => void) {
+   *  bar, then show the "Ready" chip which auto-dismisses after `lingerSecs`.
+   *  `usualSecs` (the typical time, once known) is shown for comparison. */
+  showReady(elapsedSecs: number, lingerSecs: number, onDismiss: () => void, usualSecs: number | null = null) {
     this.clearReadyTimers(); // a fresh completion supersedes any in-flight one
     for (const id of renderOrder(this.given, this.launchedOrder)) {
       if (!this.launched.has(id)) { this.launched.add(id); this.launchedOrder.push(id); }
@@ -99,7 +100,7 @@ export class BarRenderer {
 
     this.readyTimers.push(window.setTimeout(() => {
       this.bar.style.display = "none";
-      const chip = this.ensureChip(elapsedSecs);
+      const chip = this.ensureChip(elapsedSecs, usualSecs);
       chip.classList.add("show");
 
       // Guard so click + auto-dismiss timeout can't both fire onDismiss.
@@ -122,14 +123,18 @@ export class BarRenderer {
     this.readyTimers = [];
   }
 
-  private ensureChip(elapsedSecs: number): HTMLElement {
+  private ensureChip(elapsedSecs: number, usualSecs: number | null): HTMLElement {
     let chip = document.getElementById("chip");
     if (!chip) {
       chip = document.createElement("div");
       chip.id = "chip";
       (this.bar.parentElement ?? document.body).appendChild(chip);
     }
-    chip.textContent = `✓ Ready (took ${Math.round(elapsedSecs)}s)`;
+    const usual = usualSecs == null ? "" : `, usually ${usualSecs}s`;
+    // With no startup apps there was nothing to time.
+    chip.textContent = this.apps.length
+      ? `✓ Ready (took ${Math.round(elapsedSecs)}s${usual})`
+      : "✓ Ready";
     return chip;
   }
 
@@ -232,6 +237,7 @@ export class BarRenderer {
       monitorWidth: window.screen.width,
     });
     this.bar.style.width = `${barWidth}px`;
+    this.bar.style.display = this.apps.length ? "" : "none"; // no empty shell
     this.segW = segmentWidth;
     this.bar.classList.toggle("compressed", segmentWidth < 90);
   }

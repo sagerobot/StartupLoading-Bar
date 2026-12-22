@@ -5,7 +5,13 @@ export function mountOnboarding() {
   // First-run onboarding: Rust emits this when the window is closed before the
   // user has chosen how the app should behave.
   const overlay = document.getElementById("onboarding")!;
-  listen("show-onboarding", () => overlay.classList.add("show"));
+  listen("show-onboarding", () => {
+    overlay.classList.add("show");
+    // Don't ask for something that is already on.
+    invoke<{ kind: string }>("get_autostart_status")
+      .then((st) => { if (st.kind === "early") showEarlyEnabled(); })
+      .catch((e) => console.error("[control] get_autostart_status failed:", e));
+  });
 
   const earlyBtn = document.getElementById("ob-enable-early") as HTMLButtonElement;
   const earlyState = document.getElementById("ob-early-state")!;
@@ -21,6 +27,11 @@ export function mountOnboarding() {
       });
   });
 
+  function showEarlyEnabled() {
+    earlyState.textContent = "✓ Early launch enabled";
+    earlyBtn.hidden = true;
+  }
+
   async function pollEarlyState() {
     for (let i = 0; i < 6; i++) {
       await new Promise((r) => setTimeout(r, 800));
@@ -32,8 +43,7 @@ export function mountOnboarding() {
         break;
       }
       if (st.kind === "early") {
-        earlyState.textContent = "✓ Early launch enabled";
-        earlyBtn.hidden = true;
+        showEarlyEnabled();
         return;
       }
     }

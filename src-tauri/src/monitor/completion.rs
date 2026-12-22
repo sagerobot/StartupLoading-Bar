@@ -60,14 +60,18 @@ impl CompletionTracker {
     }
 
     /// True when we're not still waiting on the confirmed launch wave: either
-    /// there is no learned history (confirmed empty) or at least
-    /// `QUIET_CONFIRMED_FRACTION` of the confirmed apps have launched.
+    /// there is no learned history (confirmed empty), at least
+    /// `QUIET_CONFIRMED_FRACTION` of the confirmed apps have launched, or only
+    /// one of three or more is missing (80% of 3 or 4 apps is all of them, so a
+    /// single broken app would otherwise hold the bar until the backstop).
     fn confirmed_wave_satisfied(&self) -> bool {
         if self.confirmed.is_empty() {
             return true;
         }
         let launched_confirmed = self.confirmed.intersection(&self.launched).count();
-        launched_confirmed as f64 >= self.confirmed.len() as f64 * QUIET_CONFIRMED_FRACTION
+        let total = self.confirmed.len();
+        launched_confirmed as f64 >= total as f64 * QUIET_CONFIRMED_FRACTION
+            || (total >= 3 && launched_confirmed + 1 >= total)
     }
 }
 
@@ -118,6 +122,16 @@ mod tests {
         assert!(!t.update(&[])); // quiet 1
         assert!(!t.update(&[])); // quiet 2
         assert!(t.update(&[])); // quiet 3 -> done despite "e" missing
+    }
+
+    #[test]
+    fn one_broken_app_does_not_hold_a_short_startup_list() {
+        // 2 of 3 is under 80%, but only one app is missing.
+        let mut t = CompletionTracker::new(set(&["a", "b", "c"]), 3, 1_000);
+        t.update(&ids(&["a", "b"]));
+        assert!(!t.update(&[]));
+        assert!(!t.update(&[]));
+        assert!(t.update(&[]));
     }
 
     #[test]

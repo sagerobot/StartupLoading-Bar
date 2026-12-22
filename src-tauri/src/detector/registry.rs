@@ -71,6 +71,11 @@ pub fn read_run_keys() -> Vec<ExpectedApp> {
                     continue;
                 }
             }
+            // Checked here because only the raw value name marks these as noise;
+            // the friendly name below is taken from the (legitimate) exe.
+            if crate::detector::relevance::is_denylisted_display_name(&value_name) {
+                continue;
+            }
             // Shared with the Startup Manager's read_run_entries so the bar and
             // the manager derive the SAME id for an app (rename/hide line up):
             // env-expand, Squirrel-resolve, and require a real .exe.
@@ -168,8 +173,19 @@ fn resolve_squirrel_exe(launcher: &str, target: &str) -> Option<String> {
         .map(|p| p.join(target))
         .filter(|p| p.is_file())
         .collect();
-    found.sort();
+    found.sort_by_key(|p| app_version(p));
     found.pop().map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Numeric version of a `...\app-1.0.10\App.exe` path, so 1.0.10 beats 1.0.9.
+fn app_version(exe: &Path) -> Vec<u64> {
+    exe.parent()
+        .and_then(|d| d.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|n| n.parse().ok())
+        .collect()
 }
 
 /// Lowercased value names disabled under a StartupApproved subkey (empty if the
@@ -226,6 +242,18 @@ mod tests {
 
         let got = resolve_squirrel_exe(&launcher.to_string_lossy(), "Discord.exe");
         assert_eq!(got, Some(real.to_string_lossy().into_owned()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resolve_squirrel_exe_picks_the_newest_version_numerically() {
+        let base = std::env::temp_dir().join(format!("slb_sq3_{}", std::process::id()));
+        for v in ["app-1.0.9", "app-1.0.10"] {
+            std::fs::create_dir_all(base.join(v)).unwrap();
+            std::fs::write(base.join(v).join("App.exe"), b"x").unwrap();
+        }
+        let got = resolve_squirrel_exe(&base.join("Update.exe").to_string_lossy(), "App.exe");
+        assert_eq!(got, Some(base.join("app-1.0.10").join("App.exe").to_string_lossy().into_owned()));
         let _ = std::fs::remove_dir_all(&base);
     }
 

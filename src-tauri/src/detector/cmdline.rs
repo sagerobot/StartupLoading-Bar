@@ -15,7 +15,8 @@ pub fn exe_from_command(raw: &str) -> Option<String> {
         return None;
     }
     if let Some(rest) = s.strip_prefix('"') {
-        let end = rest.find('"')?;
+        // Windows tolerates a missing closing quote: the path runs to the end.
+        let end = rest.find('"').unwrap_or(rest.len());
         let path = rest[..end].trim();
         if path.is_empty() {
             return None;
@@ -38,7 +39,7 @@ pub fn exe_from_command(raw: &str) -> Option<String> {
 /// app. Returns the bare file name of the target, or None if not a Squirrel
 /// launch command.
 pub fn process_start_target(command: &str) -> Option<String> {
-    let tokens: Vec<&str> = command.split_whitespace().collect();
+    let tokens = split_args(command);
     for (i, tok) in tokens.iter().enumerate() {
         let lower = tok.to_lowercase();
         let lower = lower.trim_start_matches(['-', '/']);
@@ -62,6 +63,21 @@ pub fn process_start_target(command: &str) -> Option<String> {
         return Some(name.to_string());
     }
     None
+}
+
+/// Split a command line on whitespace, keeping quoted spans together (the quotes
+/// stay in the token).
+fn split_args(command: &str) -> Vec<&str> {
+    let mut quoted = false;
+    command
+        .split(|c: char| {
+            if c == '"' {
+                quoted = !quoted;
+            }
+            !quoted && c.is_whitespace()
+        })
+        .filter(|t| !t.is_empty())
+        .collect()
 }
 
 /// Returns true if the path string points to a `.exe`
@@ -107,14 +123,18 @@ where
         if let Some(end) = after.find('%') {
             let name = &after[..end];
             match lookup(name) {
-                Some(val) => out.push_str(&val),
+                Some(val) => {
+                    out.push_str(&val);
+                    rest = &after[end + 1..];
+                }
                 None => {
+                    // Keep it verbatim, but let the closing `%` open the next
+                    // variable (e.g. `100%\%NAME%`), as Windows does.
                     out.push('%');
                     out.push_str(name);
-                    out.push('%');
+                    rest = &after[end..];
                 }
             }
-            rest = &after[end + 1..];
         } else {
             out.push('%');
             out.push_str(after);
@@ -182,6 +202,20 @@ mod tests {
     }
 
     #[test]
+    fn stray_percent_does_not_swallow_the_next_env_var() {
+        let lookup = |k: &str| (k == "APP").then(|| "Foo".to_string());
+        assert_eq!(expand_env_with(r"C:\100%\%APP%\x.exe", lookup), r"C:\100%\Foo\x.exe");
+    }
+
+    #[test]
+    fn unterminated_quote_takes_the_rest_as_the_path() {
+        assert_eq!(
+            exe_from_command(r#""C:\Program Files\App\app.exe"#),
+            Some(r"C:\Program Files\App\app.exe".to_string())
+        );
+    }
+
+    #[test]
     fn recovers_unquoted_path_with_spaces_via_exe_boundary() {
         assert_eq!(
             exe_from_command(r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe /launchViaAutoStart"),
@@ -231,6 +265,16 @@ mod tests {
         assert_eq!(
             process_start_target(r#"Update.exe --processStart "sub\App.exe""#),
             Some("App.exe".to_string())
+        );
+    }
+
+    #[test]
+    fn process_start_target_keeps_quoted_names_with_spaces() {
+        let cmd = r#""C:\Users\Jo Doe\AppData\Local\MyApp\Update.exe" --processStart "My App.exe" --process-start-args "--min""#;
+        assert_eq!(process_start_target(cmd), Some("My App.exe".to_string()));
+        assert_eq!(
+            process_start_target(r#"Update.exe --processStart="My App.exe""#),
+            Some("My App.exe".to_string())
         );
     }
 

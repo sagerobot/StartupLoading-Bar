@@ -1,3 +1,4 @@
+import "./overlay.css";
 import "./engine/bar.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -17,7 +18,11 @@ function applyPlacement(cfg: Config) {
 type MonitorEvent =
   | { kind: "app-launched"; id: string }
   | { kind: "progress"; done: number; total: number }
-  | { kind: "ready"; elapsed_secs: number };
+  | ReadyEvent;
+type ReadyEvent = { kind: "ready"; elapsed_secs: number; usual_secs: number | null };
+
+/** Mirror of the Rust `MonitorSnapshot`. */
+interface MonitorSnapshot { launched: string[]; ready: ReadyEvent | null }
 
 async function main() {
   const bar = document.getElementById("bar")!;
@@ -31,34 +36,44 @@ async function main() {
     return;
   }
 
-  // ----- existing boot path below, unchanged -----
-
+  // Until the apps are on screen, events are only collected: setApps() resets
+  // the renderer, so a Ready shown before it would be cancelled and the bar
+  // would never leave the screen.
   let appsReady = false;
-  const buffered: string[] = [];
-  // Default linger; overwritten once config loads. The `ready` event fires only
-  // after the settle window (many seconds in), so config is always loaded by
-  // the time this is read.
+  let finished = false;
   let lingerSecs = 5;
+  const buffered: string[] = [];
+  let bufferedReady: ReadyEvent | null = null;
 
-  // Register the listener FIRST so app-launched events fired during the (slow)
-  // get_startup_apps call aren't missed. A listen failure must not block
-  // loading/rendering the apps, so it's wrapped.
+  const onLaunched = (id: string) => {
+    if (appsReady) renderer.markLaunched(id);
+    else buffered.push(id);
+  };
+  const onReady = (ev: ReadyEvent) => {
+    if (finished) return;
+    if (!appsReady) { bufferedReady = ev; return; }
+    finished = true;
+    renderer.showReady(ev.elapsed_secs, lingerSecs, () => {
+      // Hand off to Rust: become the resident tray app instead of closing
+      // (closing the only window would exit the process).
+      invoke("finish_overlay").catch((e) =>
+        console.error("[overlay] finish_overlay failed:", e)
+      );
+    }, ev.usual_secs);
+  };
+
+  // Register the listener FIRST, then catch up on what the monitor reported
+  // while this page was still loading (duplicates are harmless). A failure here
+  // must not block loading/rendering the apps, so it's wrapped.
   try {
     await listen<MonitorEvent>("monitor-event", (e) => {
       const ev = e.payload;
-      if (ev.kind === "app-launched") {
-        if (appsReady) renderer.markLaunched(ev.id);
-        else buffered.push(ev.id);
-      } else if (ev.kind === "ready") {
-        renderer.showReady(ev.elapsed_secs, lingerSecs, () => {
-          // Hand off to Rust: become the resident tray app instead of closing
-          // (closing the only window would exit the process).
-          invoke("finish_overlay").catch((e) =>
-            console.error("[overlay] finish_overlay failed:", e)
-          );
-        });
-      }
+      if (ev.kind === "app-launched") onLaunched(ev.id);
+      else if (ev.kind === "ready") onReady(ev);
     });
+    const missed = await invoke<MonitorSnapshot>("get_monitor_state");
+    missed.launched.forEach(onLaunched);
+    if (missed.ready) onReady(missed.ready);
   } catch (err) {
     console.error("[overlay] event listen failed:", err);
   }
@@ -78,6 +93,7 @@ async function main() {
   appsReady = true;
   for (const id of buffered) renderer.markLaunched(id);
   buffered.length = 0;
+  if (bufferedReady) onReady(bufferedReady);
 
   // Icons load after first paint so the bar appears immediately.
   invoke<Record<string, string>>("get_icons", { ids: apps.map((a) => a.id) })

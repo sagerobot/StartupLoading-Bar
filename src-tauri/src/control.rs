@@ -62,13 +62,12 @@ pub fn should_show_dashboard(onboarded: bool, post_boot: &str) -> bool {
     !onboarded || post_boot == "show"
 }
 
-/// Control-mode single-instance guard. Creates a named mutex; if it already
-/// exists another Control Center is running and this launch should abort. Only
-/// ever called in control mode, so it cannot affect the boot/overlay path.
-/// Fails open (returns true) on any error.
+/// Single-instance guard for this Windows session. Creates a named mutex; if it
+/// already exists the app is already running and this launch should hand over to
+/// it. Fails open (returns true) on any error.
 pub fn acquire_singleton() -> bool {
     unsafe {
-        let name = HSTRING::from(r"Global\StartupLoadingBarControl");
+        let name = HSTRING::from(r"Local\StartupLoadingBarControl");
         match CreateMutexW(None, true, &name) {
             Ok(handle) => {
                 if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -87,10 +86,10 @@ pub fn acquire_singleton() -> bool {
     }
 }
 
-const SHOW_EVENT_NAME: &str = r"Global\StartupLoadingBarShow";
+const SHOW_EVENT_NAME: &str = r"Local\StartupLoadingBarShow";
 
 /// Spawn a background thread that owns a named auto-reset event and, each time
-/// it is signaled (by a second `--control` launch), shows/creates the dashboard
+/// it is signaled (by a second launch), shows/creates the dashboard
 /// on the main thread. The resident instance calls this once.
 pub fn spawn_show_waiter(app: tauri::AppHandle) {
     std::thread::spawn(move || unsafe {
@@ -108,7 +107,7 @@ pub fn spawn_show_waiter(app: tauri::AppHandle) {
             // the dashboard may build a WebView2 window, and `build()` deadlocks
             // if called on the main event-loop thread. Window ops dispatch fine
             // from a worker thread.
-            show_or_create_dashboard(&app);
+            show_or_create_dashboard(&app, true);
         }
     });
 }
@@ -131,12 +130,17 @@ pub fn signal_show() -> bool {
 
 /// Create the Control Center window with the close handler wired in. Does not
 /// show onboarding by itself — that is driven by `handle_close_request`.
-pub fn create_dashboard(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+/// `focused: false` opens it without taking the keyboard from the active window.
+pub fn create_dashboard(
+    app: &tauri::AppHandle,
+    focused: bool,
+) -> tauri::Result<tauri::WebviewWindow> {
     let win = WebviewWindowBuilder::new(app, "control", WebviewUrl::App("control.html".into()))
         .title("Startup Loading Bar")
         .inner_size(900.0, 600.0)
         .resizable(true)
         .decorations(false)
+        .focused(focused)
         .build()?;
 
     #[cfg(windows)]
@@ -153,13 +157,22 @@ pub fn create_dashboard(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewW
     Ok(win)
 }
 
-/// Show the existing dashboard (or create it if it doesn't exist yet) and focus it.
-pub fn show_or_create_dashboard(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("control") {
-        let _ = w.show();
-        let _ = w.set_focus();
-    } else if let Ok(w) = create_dashboard(app) {
-        let _ = w.set_focus();
+/// Show the existing dashboard (or create it if it doesn't exist yet). Pass
+/// `focus` only when the user asked for it.
+pub fn show_or_create_dashboard(app: &tauri::AppHandle, focus: bool) {
+    let win = match app.get_webview_window("control") {
+        Some(w) => {
+            let _ = w.unminimize();
+            let _ = w.show();
+            w
+        }
+        None => match create_dashboard(app, focus) {
+            Ok(w) => w,
+            Err(_) => return,
+        },
+    };
+    if focus {
+        let _ = win.set_focus();
     }
 }
 
@@ -194,15 +207,19 @@ pub fn go_resident(app: &tauri::AppHandle, show_dashboard: bool) {
     let _ = app.run_on_main_thread(move || {
         let _ = build_tray(&app_tray);
     });
-    if show_dashboard {
-        show_or_create_dashboard(app);
+    // Unfocused: this appears on its own while the user is already working. If
+    // they opened it during the bar it is up already, so leave it alone.
+    if show_dashboard && app.get_webview_window("control").is_none() {
+        show_or_create_dashboard(app, false);
     }
 }
 
 /// Build the Control Center window + tray. The overlay window (auto-created from
 /// tauri.conf) is unused in control mode, so destroy it.
 pub fn setup_control(app: &tauri::App) -> tauri::Result<()> {
-    ensure_shortcut();
+    if !tauri::is_dev() {
+        ensure_shortcut();
+    }
 
     if let Some(overlay) = app.get_webview_window("overlay") {
         let _ = overlay.destroy();
@@ -212,7 +229,7 @@ pub fn setup_control(app: &tauri::App) -> tauri::Result<()> {
     mark_resident();
     spawn_show_waiter(handle.clone());
     build_tray(handle)?;
-    create_dashboard(handle)?; // --control always opens the dashboard
+    create_dashboard(handle, true)?; // --control always opens the dashboard
     Ok(())
 }
 
@@ -232,7 +249,11 @@ pub fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show_or_create_dashboard(app),
+            // On a worker: creating the window from the event loop deadlocks.
+            "open" => {
+                let app = app.clone();
+                std::thread::spawn(move || show_or_create_dashboard(&app, true));
+            }
             "quit" => {
                 begin_quit();
                 app.exit(0);
@@ -263,8 +284,8 @@ fn ensure_shortcut() {
     let ps = format!(
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}'); \
          $s.TargetPath='{exe}'; $s.Arguments='--control'; $s.Save()",
-        lnk = lnk,
-        exe = exe.display()
+        lnk = lnk.replace('\'', "''"),
+        exe = exe.display().to_string().replace('\'', "''")
     );
     let _ = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])

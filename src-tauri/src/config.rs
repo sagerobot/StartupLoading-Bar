@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +27,7 @@ pub struct Config {
     pub hidden_apps: Vec<String>,
     /// Loading-bar vertical anchor: "top" or "bottom" edge of the placement area.
     pub bar_anchor: String,
-    /// Gap in physical px between the anchored edge and the bar.
+    /// Gap in logical (DPI-scaled) px between the anchored edge and the bar.
     pub bar_offset_px: u32,
     /// Placement area: "work-area" (excludes the taskbar) or "full-monitor".
     pub bar_bounds: String,
@@ -59,7 +60,40 @@ impl Default for Config {
     }
 }
 
+/// Replace `path` in one step, so losing power mid-write (this app runs during
+/// boot) can't leave a truncated file that would load as all-defaults.
+pub(crate) fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, path)
+}
+
 impl Config {
+    /// Load, change and save the config as one step. Commands run on several
+    /// threads; without the lock one could overwrite another's change.
+    pub fn update(change: impl FnOnce(&mut Config)) -> std::io::Result<Self> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _guard = LOCK.lock().unwrap();
+        let mut cfg = Self::load();
+        change(&mut cfg);
+        cfg.save()?;
+        Ok(cfg)
+    }
+
+    /// Bring saved app ids up to the current `stable_id` form, so choices saved
+    /// against a versioned path keep applying.
+    fn normalize_ids(mut self) -> Self {
+        use crate::detector::naming::stable_id;
+        self.name_overrides =
+            self.name_overrides.into_iter().map(|(id, name)| (stable_id(&id), name)).collect();
+        self.hidden_apps = self.hidden_apps.iter().map(|id| stable_id(id)).collect();
+        self
+    }
+
     pub fn config_path() -> PathBuf {
         let mut dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         dir.push("StartupLoadingBar");
@@ -71,19 +105,15 @@ impl Config {
     pub fn load() -> Self {
         let path = Self::config_path();
         match std::fs::read_to_string(&path) {
-            Ok(s) => toml::from_str(&s).unwrap_or_default(),
+            Ok(s) => toml::from_str::<Self>(&s).unwrap_or_default().normalize_ids(),
             Err(_) => Self::default(),
         }
     }
 
     /// Persist config, creating the directory if needed.
-    pub fn save(&self) -> std::io::Result<()> {
-        let path = Self::config_path();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
+    fn save(&self) -> std::io::Result<()> {
         let s = toml::to_string_pretty(self).expect("config serializes");
-        std::fs::write(path, s)
+        write_atomic(&Self::config_path(), &s)
     }
 }
 
@@ -99,6 +129,27 @@ mod tests {
         assert_eq!(c.confirmation_linger_secs, 5);
         assert!(c.run_at_login);
         assert_eq!(c.compression_mode, "current-keeps-name");
+    }
+
+    #[test]
+    fn write_atomic_replaces_and_leaves_no_temp_file() {
+        let dir = std::env::temp_dir().join(format!("slb_atomic_{}", std::process::id()));
+        let path = dir.join("nested").join("f.toml");
+        write_atomic(&path, "one").unwrap();
+        write_atomic(&path, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn choices_saved_under_a_versioned_path_still_apply() {
+        let mut c = Config::default();
+        c.name_overrides.insert(r"c:\l\slack\app-4.1.0\slack.exe".into(), "Work chat".into());
+        c.hidden_apps.push(r"c:\l\slack\app-4.1.0\slack.exe".into());
+        let c = c.normalize_ids();
+        assert_eq!(c.name_overrides[r"c:\l\slack\slack.exe"], "Work chat");
+        assert_eq!(c.hidden_apps, vec![r"c:\l\slack\slack.exe".to_string()]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use windows::core::{Interface, BSTR, VARIANT};
-use windows::Win32::Foundation::{S_OK, VARIANT_TRUE};
+use windows::Win32::Foundation::{S_OK, VARIANT_BOOL, VARIANT_TRUE};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
@@ -9,7 +9,7 @@ use windows::Win32::System::TaskScheduler::{
 };
 
 use crate::detector::cmdline::{exe_from_command, expand_env, path_is_exe};
-use crate::detector::naming::{display_name, stable_id};
+use crate::detector::naming::{friendly_name, stable_id};
 use crate::detector::types::{ExpectedApp, StartupSource};
 
 /// Enumerate enabled tasks that have a logon trigger and an exec action,
@@ -19,6 +19,12 @@ use crate::detector::types::{ExpectedApp, StartupSource};
 /// continues. This function never panics.
 pub fn read_logon_scheduled_tasks() -> Vec<ExpectedApp> {
     let mut out = Vec::new();
+    let _ = with_root_folder(|root| unsafe { walk_folder(root, &mut out) });
+    out
+}
+
+/// Run `f` with the Task Scheduler's root folder, handling COM init/teardown.
+pub(crate) fn with_root_folder<R>(f: impl FnOnce(&ITaskFolder) -> R) -> windows::core::Result<R> {
     unsafe {
         // Initialize COM. S_OK means we actually initialized it on this thread
         // and must pair it with CoUninitialize. S_FALSE / RPC_E_CHANGED_MODE mean
@@ -42,16 +48,14 @@ pub fn read_logon_scheduled_tasks() -> Vec<ExpectedApp> {
             service.GetFolder(&BSTR::from("\\"))
         })();
 
-        if let Ok(root) = setup {
-            walk_folder(&root, &mut out);
-        }
+        let result = setup.map(|root| f(&root)); // drops the folder before uninit
 
         // Only release COM if we were the ones who initialized it here.
         if we_initialized {
             CoUninitialize();
         }
+        result
     }
-    out
 }
 
 /// Recursively walk a folder, appending logon-exec apps. Errors at any level
@@ -97,10 +101,11 @@ unsafe fn extract_logon_exec(task: &IRegisteredTask) -> Option<ExpectedApp> {
         return None;
     }
 
-    first_exec_app(&def.Actions().ok()?)
+    let task_name = task.Name().map(|n| n.to_string()).unwrap_or_default();
+    first_exec_app(&def.Actions().ok()?, &task_name)
 }
 
-/// True if any trigger in the collection is a logon trigger.
+/// True if any trigger in the collection is an enabled logon trigger.
 unsafe fn has_logon_trigger(triggers: &ITriggerCollection) -> bool {
     let mut count = 0i32;
     if triggers.Count(&mut count).is_err() {
@@ -112,7 +117,12 @@ unsafe fn has_logon_trigger(triggers: &ITriggerCollection) -> bool {
             Err(_) => continue,
         };
         let mut ty = Default::default();
-        if trg.Type(&mut ty).is_ok() && ty == TASK_TRIGGER_LOGON {
+        let mut enabled = VARIANT_BOOL::default();
+        if trg.Type(&mut ty).is_ok()
+            && ty == TASK_TRIGGER_LOGON
+            && trg.Enabled(&mut enabled).is_ok()
+            && enabled == VARIANT_TRUE
+        {
             return true;
         }
     }
@@ -120,7 +130,7 @@ unsafe fn has_logon_trigger(triggers: &ITriggerCollection) -> bool {
 }
 
 /// Find the first EXEC action with a `.exe` path and build an `ExpectedApp`.
-unsafe fn first_exec_app(actions: &IActionCollection) -> Option<ExpectedApp> {
+unsafe fn first_exec_app(actions: &IActionCollection, task_name: &str) -> Option<ExpectedApp> {
     let mut count = 0i32;
     actions.Count(&mut count).ok()?;
     for i in 1..=count {
@@ -150,7 +160,7 @@ unsafe fn first_exec_app(actions: &IActionCollection) -> Option<ExpectedApp> {
             if path_is_exe(&exe) {
                 return Some(ExpectedApp {
                     id: stable_id(&exe),
-                    name: display_name(&exe),
+                    name: friendly_name(&exe, task_name),
                     exe_path: exe,
                     source: StartupSource::ScheduledTaskLogon,
                 });

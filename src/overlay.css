@@ -1,0 +1,3 @@
+/* Page setup for the transparent overlay window only. Kept out of bar.css, which
+   the Control Center also loads for its inline preview. */
+html, body { margin: 0; background: transparent; overflow: hidden; }

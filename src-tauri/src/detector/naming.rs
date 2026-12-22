@@ -13,15 +13,31 @@ pub fn display_name(exe_path: &str) -> String {
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
-/// Stable identity for dedup: trimmed, lowercased path.
+/// Stable identity for dedup: trimmed, lowercased path, minus any Squirrel
+/// `app-1.2.3` folder. That folder changes with every app update, which would
+/// otherwise orphan the user's rename/hide choices and learned boot history.
 pub fn stable_id(exe_path: &str) -> String {
-    exe_path.trim().to_lowercase()
+    let lower = exe_path.trim().to_lowercase();
+    if !lower.contains(r"\app-") {
+        return lower;
+    }
+    lower
+        .split('\\')
+        .filter(|part| {
+            !part
+                .strip_prefix("app-")
+                .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .collect::<Vec<_>>()
+        .join("\\")
 }
 
 /// Generic exe stems that are less informative than a human-written value name.
 const GENERIC_STEMS: &[&str] = &[
     "update", "updater", "launcher", "launch", "setup", "install", "installer",
     "app", "application", "main", "start", "run", "bin", "client", "service",
+    // Interpreters and web-app launchers: the exe says nothing about what runs.
+    "python", "pythonw", "java", "javaw", "node", "chrome_proxy", "msedge_proxy",
 ];
 
 /// Friendly display name for an autostart entry. Prefers the exe's own file
@@ -67,6 +83,15 @@ mod tests {
             stable_id(r"  C:\Apps\Foo.EXE  "),
             r"c:\apps\foo.exe"
         );
+    }
+
+    #[test]
+    fn id_survives_a_squirrel_app_update() {
+        let id = stable_id(r"C:\L\Discord\app-1.0.9\Discord.exe");
+        assert_eq!(id, stable_id(r"C:\L\Discord\app-1.0.10\Discord.exe"));
+        assert_eq!(stable_id(&id), id);
+        // Only version folders are dropped.
+        assert_eq!(stable_id(r"C:\app-tools\x.exe"), r"c:\app-tools\x.exe");
     }
 
     #[test]

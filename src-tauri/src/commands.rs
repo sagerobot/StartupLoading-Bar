@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::detector::relevance::enumerate_candidates;
 use crate::history::BootHistory;
 use crate::icons::icons_for;
+use crate::monitor::MonitorEvent;
 
 /// Suppress a transient console window when spawning helper processes.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -23,8 +24,39 @@ pub struct AppView {
 #[derive(Default)]
 pub struct AppPaths(pub Mutex<HashMap<String, String>>);
 
-/// Candidate apps (no icons — fast first paint), each flagged confirmed/provisional.
+/// What the monitor has reported so far. The monitor starts before the overlay
+/// page has loaded, and events emitted before the page listens are lost, so the
+/// page reads this once it is listening.
+#[derive(Default, Clone, Serialize)]
+pub struct MonitorSnapshot {
+    pub launched: Vec<String>,
+    pub ready: Option<MonitorEvent>,
+}
+
+#[derive(Default)]
+pub struct MonitorState(pub Mutex<MonitorSnapshot>);
+
+impl MonitorState {
+    pub fn record(&self, ev: &MonitorEvent) {
+        let mut snapshot = self.0.lock().unwrap();
+        match ev {
+            MonitorEvent::AppLaunched { id } => snapshot.launched.push(id.clone()),
+            MonitorEvent::Ready { .. } => snapshot.ready = Some(ev.clone()),
+            MonitorEvent::Progress { .. } => {}
+        }
+    }
+}
+
 #[tauri::command]
+pub fn get_monitor_state(state: tauri::State<MonitorState>) -> MonitorSnapshot {
+    state.0.lock().unwrap().clone()
+}
+
+// Commands that scan the registry, Task Scheduler or exe files are `async` so
+// they run off the main thread and never freeze the windows.
+
+/// Candidate apps (no icons — fast first paint), each flagged confirmed/provisional.
+#[tauri::command(async)]
 pub fn get_startup_apps(paths: tauri::State<AppPaths>) -> Vec<AppView> {
     let candidates = enumerate_candidates();
     let ids: Vec<String> = candidates.iter().map(|a| a.id.clone()).collect();
@@ -71,7 +103,7 @@ pub(crate) fn collect_icon_items(
 }
 
 /// Icons for manager rows by id (parallel extraction). id -> PNG data URL.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_manager_icons(
     ids: Vec<String>,
     paths: tauri::State<ManagerPaths>,
@@ -84,7 +116,7 @@ pub fn get_manager_icons(
 }
 
 /// Icons for the requested ids (extracted in parallel). id -> PNG data URL.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_icons(ids: Vec<String>, paths: tauri::State<AppPaths>) -> HashMap<String, String> {
     let map = paths.0.lock().unwrap();
     let items: Vec<(String, String)> = ids
@@ -100,13 +132,16 @@ pub fn get_config() -> Config {
     Config::load()
 }
 
+/// `Config::update` with the error shape commands return.
+fn update_config(change: impl FnOnce(&mut Config)) -> Result<(), String> {
+    Config::update(change).map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Persist the user's chosen theme. The frontend sends a known theme id; an
 /// unknown id is still saved (the renderer falls back to the default theme).
 #[tauri::command]
 pub fn set_theme(theme: String) -> Result<(), String> {
-    let mut cfg = Config::load();
-    cfg.theme = theme;
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| cfg.theme = theme)
 }
 
 /// Persist the loading-bar fill sweep feel. Unknown values normalize to "balanced".
@@ -116,9 +151,7 @@ pub fn set_fill_feel(feel: String) -> Result<(), String> {
         "snappy" | "balanced" | "smooth" => feel,
         _ => "balanced".to_string(),
     };
-    let mut cfg = Config::load();
-    cfg.fill_feel = feel;
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| cfg.fill_feel = feel)
 }
 
 /// Normalize a manager-sort key; unknown values fall back to "name".
@@ -132,9 +165,7 @@ pub(crate) fn norm_sort(sort: &str) -> String {
 /// Persist the Startup Manager's sort choice so it's restored next open.
 #[tauri::command]
 pub fn set_manager_sort(sort: String) -> Result<(), String> {
-    let mut cfg = Config::load();
-    cfg.manager_sort = norm_sort(&sort);
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| cfg.manager_sort = norm_sort(&sort))
 }
 
 /// Persist per-theme parameter overrides for one theme (replacing that theme's
@@ -145,13 +176,13 @@ pub fn set_theme_overrides(
     theme: String,
     overrides: std::collections::HashMap<String, String>,
 ) -> Result<(), String> {
-    let mut cfg = Config::load();
-    if overrides.is_empty() {
-        cfg.theme_overrides.remove(&theme);
-    } else {
-        cfg.theme_overrides.insert(theme, overrides);
-    }
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| {
+        if overrides.is_empty() {
+            cfg.theme_overrides.remove(&theme);
+        } else {
+            cfg.theme_overrides.insert(theme, overrides);
+        }
+    })
 }
 
 /// Map a known settings key to (program, args). Pure + unit-tested.
@@ -195,8 +226,9 @@ pub fn parse_bounds(s: &str) -> Bounds {
 /// Physical-pixel rect (x, y, width, height) for the overlay window. The window
 /// spans the full width of the chosen area and is exactly tall enough for the
 /// bar plus completion chip; the bar itself is offset from the anchored edge in
-/// CSS. Bottom anchor pins the window's bottom to the area's bottom edge, so
-/// "work-area + bottom" sits above the taskbar automatically.
+/// CSS. The page lays out in logical px, so offset and band are scaled by the
+/// monitor's DPI `scale`. Bottom anchor pins the window's bottom to the area's
+/// bottom edge, so "work-area + bottom" sits above the taskbar automatically.
 pub fn overlay_rect(
     monitor_pos: (i32, i32),
     monitor_size: (u32, u32),
@@ -205,13 +237,14 @@ pub fn overlay_rect(
     anchor: Anchor,
     bounds: Bounds,
     offset_px: u32,
+    scale: f64,
 ) -> (i32, i32, u32, u32) {
     const BAND: u32 = 140; // room for the 68px bar + completion chip/glow
     let (rx, ry, rw, rh) = match bounds {
         Bounds::WorkArea => (work_pos.0, work_pos.1, work_size.0, work_size.1),
         Bounds::FullMonitor => (monitor_pos.0, monitor_pos.1, monitor_size.0, monitor_size.1),
     };
-    let height = offset_px + BAND;
+    let height = ((offset_px + BAND) as f64 * scale).ceil() as u32;
     let y = match anchor {
         Anchor::Top => ry,
         Anchor::Bottom => ry + rh as i32 - height as i32,
@@ -219,13 +252,15 @@ pub fn overlay_rect(
     (rx, y, rw, height)
 }
 
-/// Make the overlay click-through, span the top edge of its monitor, and show
-/// it. Shared by the boot path (lib.rs setup) and the preview command so the
-/// positioning isn't duplicated. Best-effort: each step's error is ignored.
+/// Make the overlay click-through, span the chosen edge of the primary monitor,
+/// and show it. Shared by the boot path (lib.rs setup) and the preview command so
+/// the positioning isn't duplicated. Best-effort: each step's error is ignored.
 pub fn position_and_show_overlay(win: &tauri::WebviewWindow) {
     let _ = win.set_ignore_cursor_events(true); // click-through
     let cfg = crate::config::Config::load();
-    if let Ok(Some(monitor)) = win.current_monitor() {
+    // Not `current_monitor`: Windows places a new window on whichever monitor the
+    // app was launched from.
+    if let Ok(Some(monitor)) = win.primary_monitor() {
         let ms = monitor.size();
         let mp = monitor.position();
         let wa = monitor.work_area();
@@ -237,9 +272,12 @@ pub fn position_and_show_overlay(win: &tauri::WebviewWindow) {
             parse_anchor(&cfg.bar_anchor),
             parse_bounds(&cfg.bar_bounds),
             cfg.bar_offset_px,
+            monitor.scale_factor(),
         );
-        let _ = win.set_size(tauri::PhysicalSize { width: w, height: h });
+        // Position first: crossing to a monitor with another DPI rescales the
+        // window, which would undo a size set beforehand.
         let _ = win.set_position(tauri::PhysicalPosition { x, y });
+        let _ = win.set_size(tauri::PhysicalSize { width: w, height: h });
     }
     let _ = win.show();
 }
@@ -249,6 +287,7 @@ pub fn position_and_show_overlay(win: &tauri::WebviewWindow) {
 fn build_overlay_window(app: &tauri::AppHandle, url: &str) -> tauri::Result<tauri::WebviewWindow> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
     WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
+        .title("Startup Loading Bar")
         .transparent(true)
         .decorations(false)
         .always_on_top(true)
@@ -274,7 +313,7 @@ pub fn preview_overlay(app: tauri::AppHandle) {
         if let Some(win) = app.get_webview_window("overlay") {
             // Already showing (mid-demo): restart the cycle without rebuilding
             // the window (avoids a same-label destroy/build race).
-            let _ = win.show();
+            position_and_show_overlay(&win);
             let _ = win.eval("window.location.reload()");
             return;
         }
@@ -292,8 +331,6 @@ pub fn preview_overlay(app: tauri::AppHandle) {
 /// run or when `post_boot == "show"`.
 #[tauri::command]
 pub fn finish_overlay(app: tauri::AppHandle) {
-    let cfg = Config::load();
-    let show = crate::control::should_show_dashboard(cfg.onboarded, &cfg.post_boot);
     // Tauri runs sync commands on the MAIN thread. Building a WebView2 window
     // blocks the calling thread until the main event loop drives creation, so
     // building on the main thread deadlocks (the loop can't pump while blocked)
@@ -301,17 +338,21 @@ pub fn finish_overlay(app: tauri::AppHandle) {
     // creates the dashboard window — on a separate OS thread so `build()`
     // dispatches to the free main loop. (`--control` avoids this by building in
     // `.setup()`, before the loop starts.)
-    std::thread::spawn(move || {
-        use tauri::Manager;
-        // Mark resident before destroying the overlay (the last window) so the
-        // exit guard keeps the process alive during the gap before the dashboard
-        // exists.
-        crate::control::mark_resident();
-        if let Some(overlay) = app.get_webview_window("overlay") {
-            let _ = overlay.destroy();
-        }
-        crate::control::go_resident(&app, show);
-    });
+    std::thread::spawn(move || leave_overlay(&app, &Config::load()));
+}
+
+/// Drop the overlay window and carry on as the resident tray app. Must not be
+/// called on the main thread (see `finish_overlay`).
+pub fn leave_overlay(app: &tauri::AppHandle, cfg: &Config) {
+    use tauri::Manager;
+    let show = crate::control::should_show_dashboard(cfg.onboarded, &cfg.post_boot);
+    // Mark resident before destroying the overlay (the last window) so the exit
+    // guard keeps the process alive during the gap before the dashboard exists.
+    crate::control::mark_resident();
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let _ = overlay.destroy();
+    }
+    crate::control::go_resident(app, show);
 }
 
 /// Persist the user's onboarding choices, mark onboarded, then perform the close
@@ -320,13 +361,14 @@ pub fn finish_overlay(app: tauri::AppHandle) {
 #[tauri::command]
 pub fn complete_onboarding(app: tauri::AppHandle, post_boot: String, close_action: String) {
     use tauri::Manager;
-    let mut cfg = Config::load();
-    cfg.onboarded = true;
-    cfg.post_boot = if post_boot == "tray" { "tray" } else { "show" }.to_string();
-    cfg.close_action = if close_action == "exit" { "exit" } else { "minimize" }.to_string();
-    let _ = cfg.save();
+    let exit = close_action == "exit";
+    let _ = update_config(|cfg| {
+        cfg.onboarded = true;
+        cfg.post_boot = if post_boot == "tray" { "tray" } else { "show" }.to_string();
+        cfg.close_action = if exit { "exit" } else { "minimize" }.to_string();
+    });
 
-    if cfg.close_action == "exit" {
+    if exit {
         crate::control::begin_quit();
         app.exit(0);
     } else if let Some(w) = app.get_webview_window("control") {
@@ -337,24 +379,24 @@ pub fn complete_onboarding(app: tauri::AppHandle, post_boot: String, close_actio
 /// Set (or clear, when `name` is empty/whitespace) a per-app loading-bar label.
 #[tauri::command]
 pub fn set_startup_name(id: String, name: String) -> Result<(), String> {
-    let mut cfg = Config::load();
-    if name.trim().is_empty() {
-        cfg.name_overrides.remove(&id);
-    } else {
-        cfg.name_overrides.insert(id, name.trim().to_string());
-    }
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| {
+        if name.trim().is_empty() {
+            cfg.name_overrides.remove(&id);
+        } else {
+            cfg.name_overrides.insert(id, name.trim().to_string());
+        }
+    })
 }
 
 /// Hide or show an app on the loading bar (it still starts in Windows).
 #[tauri::command]
 pub fn set_startup_hidden(id: String, hidden: bool) -> Result<(), String> {
-    let mut cfg = Config::load();
-    cfg.hidden_apps.retain(|x| x != &id);
-    if hidden {
-        cfg.hidden_apps.push(id);
-    }
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| {
+        cfg.hidden_apps.retain(|x| x != &id);
+        if hidden {
+            cfg.hidden_apps.push(id);
+        }
+    })
 }
 
 /// Apply per-app loading-bar overrides: rename via `names`, drop entries whose
@@ -418,8 +460,7 @@ pub fn apply_behavior_settings(mut cfg: Config, s: BehaviorSettings) -> Config {
 /// path that registers/unregisters.
 #[tauri::command]
 pub fn set_behavior_settings(settings: BehaviorSettings) -> Result<(), String> {
-    let cfg = apply_behavior_settings(Config::load(), settings);
-    cfg.save().map_err(|e| e.to_string())
+    update_config(|cfg| *cfg = apply_behavior_settings(std::mem::take(cfg), settings))
 }
 
 /// Live autostart status for the Behavior panel: the persisted intent plus the
@@ -430,7 +471,7 @@ pub struct AutostartStatus {
     pub kind: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_autostart_status() -> AutostartStatus {
     AutostartStatus {
         run_at_login: Config::load().run_at_login,
@@ -438,26 +479,20 @@ pub fn get_autostart_status() -> AutostartStatus {
     }
 }
 
-/// Turn "Start with Windows" on or off. Persists `run_at_login`, then on a
-/// worker thread lays down (or removes) the Run-key baseline via `sync` and
-/// triggers the one elevated helper that creates/deletes the onlogon task.
-/// Never blocks the STA main thread on schtasks/registry/UAC.
-#[tauri::command]
+/// Turn "Start with Windows" on or off. Persists `run_at_login`, lays down (or
+/// removes) the Run-key baseline via `sync`, then triggers the one elevated
+/// helper that creates/deletes the onlogon task. Returns once the user has
+/// answered the UAC prompt, so the UI starts checking for the result only then.
+#[tauri::command(async)]
 pub fn set_autostart(enable: bool) -> Result<(), String> {
-    let mut cfg = Config::load();
-    cfg.run_at_login = enable;
-    cfg.save().map_err(|e| e.to_string())?;
-    std::thread::spawn(move || {
-        // Run-key baseline (enable) or removal (disable) — never blocks on UAC.
-        crate::launch::sync(enable);
-        // Elevated task create/delete — one UAC prompt.
-        let flag = if enable {
-            "--install-early-launch"
-        } else {
-            "--uninstall-early-launch"
-        };
-        let _ = crate::launch::relaunch_elevated(flag);
-    });
+    update_config(|cfg| cfg.run_at_login = enable)?;
+    crate::launch::sync(enable);
+    if enable {
+        crate::launch::clear_run_key_disabled();
+        let _ = crate::launch::relaunch_elevated("--install-early-launch");
+    } else if crate::launch::status().task {
+        let _ = crate::launch::relaunch_elevated("--uninstall-early-launch");
+    }
     Ok(())
 }
 
@@ -508,7 +543,7 @@ mod tests {
     #[test]
     fn overlay_rect_top_work_area_pins_to_work_top() {
         // Monitor 1920x1080 at origin; taskbar 40px tall at the bottom → work area 1920x1040.
-        let (x, y, w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Top, Bounds::WorkArea, 50);
+        let (x, y, w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Top, Bounds::WorkArea, 50, 1.0);
         assert_eq!((x, y, w), (0, 0, 1920)); // pinned to work-area top
         assert_eq!(h, 50 + 140);             // offset + BAND
     }
@@ -517,15 +552,35 @@ mod tests {
     fn overlay_rect_bottom_work_area_clears_taskbar() {
         // Bottom anchor in the work area: window's bottom aligns to the work-area
         // bottom (1040), NOT the monitor bottom (1080) — so it sits above the taskbar.
-        let (_x, y, _w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Bottom, Bounds::WorkArea, 16);
+        let (_x, y, _w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Bottom, Bounds::WorkArea, 16, 1.0);
         assert_eq!(h, 16 + 140);
         assert_eq!(y, 1040 - (16 + 140) as i32); // bottom edge == 1040 (work-area bottom)
     }
 
     #[test]
     fn overlay_rect_bottom_full_monitor_uses_screen_edge() {
-        let (_x, y, _w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Bottom, Bounds::FullMonitor, 16);
+        let (_x, y, _w, h) = overlay_rect((0, 0), (1920, 1080), (0, 0), (1920, 1040), Anchor::Bottom, Bounds::FullMonitor, 16, 1.0);
         assert_eq!(y, 1080 - h as i32); // bottom edge == 1080 (monitor bottom)
+    }
+
+    #[test]
+    fn overlay_rect_fits_the_bar_on_a_scaled_display() {
+        // At 200% the page's 50px offset + 68px bar are 236 physical px.
+        let (_x, y, _w, h) = overlay_rect((0, 0), (3840, 2160), (0, 0), (3840, 2080), Anchor::Bottom, Bounds::WorkArea, 50, 2.0);
+        assert!(h >= 236, "bar clipped: window is only {h}px tall");
+        assert_eq!(y + h as i32, 2080);
+    }
+
+    #[test]
+    fn monitor_state_replays_what_a_late_page_missed() {
+        let state = MonitorState::default();
+        state.record(&MonitorEvent::AppLaunched { id: "a".into() });
+        state.record(&MonitorEvent::Progress { done: 1, total: 1 });
+        let ready = MonitorEvent::Ready { elapsed_secs: 3, usual_secs: None };
+        state.record(&ready);
+        let snapshot = state.0.lock().unwrap().clone();
+        assert_eq!(snapshot.launched, vec!["a".to_string()]);
+        assert_eq!(snapshot.ready, Some(ready));
     }
 
     #[test]

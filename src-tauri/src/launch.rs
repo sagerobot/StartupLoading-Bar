@@ -22,7 +22,8 @@ pub fn is_registered() -> bool {
 
 /// Live autostart registration state: which mechanisms are currently present.
 /// `task` is the non-elevated onlogon Scheduled Task (the good, early path);
-/// `run_key` is the throttled HKCU Run-key fallback.
+/// `run_key` is the throttled HKCU Run-key fallback (false if the user switched
+/// it off in Task Manager, since Windows then skips it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct AutostartState {
     pub task: bool,
@@ -49,7 +50,20 @@ impl AutostartState {
 pub fn status() -> AutostartState {
     AutostartState {
         task: is_task_registered(),
-        run_key: is_run_key_registered(),
+        run_key: is_run_key_registered() && !is_run_key_disabled(),
+    }
+}
+
+/// Undo a Task Manager / Settings "disabled" mark on our Run-key entry. Only for
+/// when the user explicitly turns "Start with Windows" on in the app.
+pub fn clear_run_key_disabled() {
+    if is_run_key_disabled() {
+        let _ = crate::startup_manager::write_startup_approved(
+            HKEY_CURRENT_USER,
+            crate::detector::registry::SA_RUN_PUB,
+            RUN_VALUE,
+            true,
+        );
     }
 }
 
@@ -59,11 +73,10 @@ pub fn register() -> std::io::Result<bool> {
     let exe = std::env::current_exe()?;
     let exe_str = exe.to_string_lossy().to_string();
 
-    // Attempt Task Scheduler first (preferred).
-    match register_scheduled_task(&exe_str) {
-        Ok(true) => return Ok(true),
-        // Access denied or any other failure → fall back to Run key.
-        _ => {}
+    // Attempt Task Scheduler first (preferred). Access denied or any other
+    // failure → fall back to Run key.
+    if register_logon_task(&exe_str, TASK_CREATE_OR_UPDATE).is_ok() {
+        return Ok(true);
     }
 
     register_run_key(&exe_str)
@@ -105,8 +118,56 @@ pub fn sync(run_at_login: bool) {
 }
 
 // ---------------------------------------------------------------------------
-// Scheduled Task helpers (schtasks.exe)
+// Scheduled Task helpers
 // ---------------------------------------------------------------------------
+
+/// The logon task definition. Spelled out rather than using `schtasks /create`,
+/// whose defaults don't suit a tray app: they skip the task on battery, stop it
+/// when a laptop is unplugged, and kill it after 72 hours.
+fn logon_task_xml(exe_path: &str) -> String {
+    let command = exe_path.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(
+        r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>"{command}"</Command></Exec></Actions>
+</Task>"#
+    )
+}
+
+/// Register the logon task for the current user. Needs elevation unless `flags`
+/// is `TASK_VALIDATE_ONLY`, which checks the definition without saving it.
+fn register_logon_task(exe_path: &str, flags: TASK_CREATION) -> windows::core::Result<()> {
+    let registered = crate::detector::scheduled::with_root_folder(|root| unsafe {
+        root.RegisterTask(
+            &BSTR::from(TASK_NAME),
+            &BSTR::from(logon_task_xml(exe_path)),
+            flags.0,
+            &VARIANT::default(), // current user
+            &VARIANT::default(),
+            TASK_LOGON_INTERACTIVE_TOKEN,
+            &VARIANT::default(),
+        )
+        .map(|_| ())
+    })?;
+    match registered {
+        // Validate-only succeeds without returning a task, which the bindings
+        // report as an "error" carrying S_OK.
+        Err(e) if e.code().is_ok() => Ok(()),
+        other => other,
+    }
+}
 
 fn is_task_registered() -> bool {
     Command::new("schtasks")
@@ -115,26 +176,6 @@ fn is_task_registered() -> bool {
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
-}
-
-fn register_scheduled_task(exe_path: &str) -> std::io::Result<bool> {
-    let tr = format!("\"{exe_path}\"");
-    let status = Command::new("schtasks")
-        .args([
-            "/create",
-            "/tn",
-            TASK_NAME,
-            "/tr",
-            &tr,
-            "/sc",
-            "onlogon",
-            "/rl",
-            "limited",
-            "/f",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()?;
-    Ok(status.success())
 }
 
 fn unregister_scheduled_task() -> std::io::Result<bool> {
@@ -154,6 +195,14 @@ fn unregister_scheduled_task() -> std::io::Result<bool> {
 
 fn is_run_key_registered() -> bool {
     run_key_value().is_some()
+}
+
+fn is_run_key_disabled() -> bool {
+    crate::detector::registry::read_disabled_names(
+        HKEY_CURRENT_USER,
+        crate::detector::registry::SA_RUN_PUB,
+    )
+    .contains(&RUN_VALUE.to_ascii_lowercase())
 }
 
 /// The current HKCU Run-key value for our entry, if present.
@@ -189,8 +238,11 @@ fn unregister_run_key() -> std::io::Result<bool> {
 // Early-launch helpers
 // ---------------------------------------------------------------------------
 
-use windows::core::HSTRING;
+use windows::core::{BSTR, HSTRING, VARIANT};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::TaskScheduler::{
+    TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_LOGON_INTERACTIVE_TOKEN,
+};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS,
 };
@@ -209,25 +261,19 @@ pub fn lower_priority() {
 
 /// Create the logon Scheduled Task pointing at the current exe and remove the
 /// HKCU Run fallback so we don't double-launch. Creating the task REQUIRES
-/// elevation (one UAC prompt), but the task itself runs NON-elevated (`/rl
-/// limited`) — it must not run as admin or it would risk disrupting the shell.
+/// elevation (one UAC prompt), but the task itself runs NON-elevated
+/// (LeastPrivilege) — it must not run as admin or it would risk disrupting the
+/// shell.
 /// It fires around when the shell starts; combined with `lower_priority()` the
 /// overlay appears early without slowing the desktop coming up.
 /// Returns Ok(true) on success.
 pub fn install_early_launch() -> std::io::Result<bool> {
     let exe = std::env::current_exe()?;
-    let tr = format!("\"{}\"", exe.to_string_lossy());
-    let status = Command::new("schtasks")
-        .args([
-            "/create", "/tn", TASK_NAME, "/tr", &tr,
-            "/sc", "onlogon", "/rl", "limited", "/f",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()?;
-    if status.success() {
+    let created = register_logon_task(&exe.to_string_lossy(), TASK_CREATE_OR_UPDATE).is_ok();
+    if created {
         let _ = unregister_run_key(); // the task supersedes the Run key
     }
-    Ok(status.success())
+    Ok(created)
 }
 
 /// Remove the logon Scheduled Task (REQUIRES elevation). After this, normal
@@ -254,6 +300,15 @@ pub fn relaunch_elevated(flag: &str) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::TaskScheduler::TASK_VALIDATE_ONLY;
+
+    #[test]
+    fn task_scheduler_accepts_our_task_definition() {
+        // Validate-only: nothing is registered. The path needs XML escaping.
+        register_logon_task(r"C:\Tom & Jerry's\startup-loading-bar.exe", TASK_VALIDATE_ONLY)
+            .expect("task definition rejected");
+        assert!(register_logon_task("bad\u{1}path", TASK_VALIDATE_ONLY).is_err());
+    }
 
     #[test]
     fn autostart_kind_prefers_task_then_run_key() {
