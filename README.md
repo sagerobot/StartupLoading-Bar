@@ -35,7 +35,11 @@ Switching an app off uses the same setting as Task Manager's Startup tab. Nothin
 
 ## Getting it running
 
-You build it yourself. You need Windows 10 or 11 and:
+Download the installer from the **[latest release](https://github.com/sagerobot/StartupLoading-Bar/releases/latest)** and run it. You need Windows 10 or 11. The installer isn't signed, so Windows may show a warning: choose **More info**, then **Run anyway**.
+
+### Building it yourself
+
+You need:
 
 - [Node.js](https://nodejs.org/) (a current LTS version)
 - [Rust](https://www.rust-lang.org/tools/install)
@@ -48,7 +52,7 @@ npm install
 npm run tauri build
 ```
 
-The installers end up in `src-tauri/target/release/bundle/`, one in `nsis` (`.exe`) and one in `msi`. Run either one. The installers are not signed, so Windows may warn you about them.
+The installers end up in `src-tauri/target/release/bundle/`, one in `nsis` (`.exe`) and one in `msi`. Run either one.
 
 ### First run
 
