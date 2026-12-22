@@ -2,7 +2,7 @@
 
 A small Windows app that shows a real loading bar while your startup apps launch, and tells you when your PC is actually ready to use.
 
-![The loading bar in the Synthwave theme, two of five apps loaded](docs/images/startup-loading-bar.webp)
+![The loading bar in the Synthwave theme, two of five apps loaded](docs/images/bar.webp)
 
 Windows shows you the desktop long before it has finished starting. Discord, Steam, OneDrive and the rest keep loading for another minute or two, and you get no hint of when it ends. I wanted to see it, so I made a bar for it.
 
@@ -25,13 +25,13 @@ It learns as it goes. After a startup or two it knows which apps really launch a
 - open the folder it runs from, handy when you don't recognise the name
 - rename it or hide it on the bar
 
-![The Startup Manager, sorted by impact](docs/images/startup-loading-bar-2.webp)
+![The Startup Manager, sorted by impact](docs/images/startup-manager.webp)
 
 Switching an app off uses the same setting as Task Manager's Startup tab. Nothing is deleted, and you can turn it back on here or in Task Manager.
 
 **Themes.** Glass, Minimal and Synthwave, each with adjustable colors, corners, blur and glow, plus a live preview.
 
-![The Appearance page with the Synthwave theme open for customizing](docs/images/startup-loading-bar-3.webp)
+![The Appearance page with the Synthwave theme open for customizing](docs/images/appearance.webp)
 
 ## Getting it running
 
